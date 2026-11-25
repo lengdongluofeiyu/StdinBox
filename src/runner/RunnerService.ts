@@ -10,7 +10,8 @@
  * - 失败信息统一写入 OutputChannel；需要用户操作的场景由 {@link RunnerService.execute} 弹出提示。
  */
 
-import { mkdir, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, writeFile } from 'node:fs/promises';
+import * as os from 'node:os';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 
@@ -21,7 +22,6 @@ import { resolveLanguage } from '../core/language';
 import { runProcess } from '../core/process';
 import type { ExecutionRequest, ShellKind } from '../core/terminal';
 import {
-  createRunnerCommand,
   encodeExecutionRequest,
   startExternalConsole,
 } from '../core/terminal';
@@ -193,6 +193,35 @@ function errorText(value: unknown): string {
     }
   }
   return String(value);
+}
+
+/**
+ * 生成在用户默认终端里调用包装脚本的一行命令。
+ *
+ * 按 shell 家族区分语法：cmd 直接引号包裹路径；PowerShell 需要调用运算符 `&`；
+ * posix 显式用 `sh` 执行（脚本有可执行位但 `sh` 更稳妥）。
+ * 临时路径一般不含引号，这里仍做最小转义（双引号翻倍）。
+ */
+function commandForScript(scriptPath: string, shell: ShellKind): string {
+  const quoted = `"${scriptPath.replace(/"/g, '""')}"`;
+  switch (shell) {
+    case 'cmd':
+      return quoted;
+    case 'powershell':
+      return `& ${quoted}`;
+    case 'posix':
+      return `sh ${quoted}`;
+    default: {
+      const exhaustive: never = shell;
+      throw new Error(`未知的 shell 类型：${String(exhaustive)}`);
+    }
+  }
+}
+
+/** 包装脚本内的参数加引号；批处理里 `%` 必须翻倍，否则会被当成变量展开。 */
+function quoteForScript(value: string, isBatch: boolean): string {
+  const escaped = value.replace(/"/g, '""');
+  return `"${isBatch ? escaped.replace(/%/g, '%%') : escaped}"`;
 }
 
 /**
@@ -415,8 +444,10 @@ export class RunnerService {
   /**
    * 在集成终端（或 Windows 独立控制台）中启动程序。
    *
-   * 运行请求经 {@link encodeExecutionRequest} 编码后作为 shellArgs 直接传给 runner，
-   * 不经过用户 shell、不回显命令行；程序退出码不会回传扩展。
+   * 运行请求经 {@link encodeExecutionRequest} 编码成 base64url 负载，写入一个临时
+   * 包装脚本，再让**用户默认的交互式终端**执行该脚本。脚本开头会清屏，抹掉终端
+   * 回显的命令行，因此终端里只剩程序自己的输出；同时不覆盖 shellPath，避免把
+   * Windows GUI 子系统的 `Code.exe` 当成 shell 导致黑框一闪而过。
    */
   public async launch(plan: CompilePlan, workspaceRoot: string | undefined): Promise<void> {
     const cwd = resolveRunCwd(plan, workspaceRoot);
@@ -438,6 +469,8 @@ export class RunnerService {
 
     const terminalName = `CP Runner · ${displayName}`;
     const encodedPayload = encodeExecutionRequest(request);
+    const shellKind = resolveTerminalShell().shellKind;
+    const scriptPath = await this.writeRunnerScript(runnerPath, encodedPayload);
 
     // 清理同名遗留终端（例如上一个会话留下的），避免用户看到多个同名标签。
     for (const existing of vscode.window.terminals) {
@@ -447,25 +480,70 @@ export class RunnerService {
     }
 
     // 复用同一个终端：已有一个仍然存活的就 dispose 掉重建（VS Code 的 Terminal
-    // 一旦启动进程就无法再换 shellArgs 重跑，所以"清屏重跑"要靠重建终端实现）。
+    // 一旦启动进程就无法再换命令重跑，所以"清屏重跑"要靠重建终端实现）。
     // 这样同一时刻最多只留一个 CP Runner 终端，不会随运行次数堆积标签。
     this.runTerminal?.dispose();
     const terminal = vscode.window.createTerminal({
       name: terminalName,
       cwd,
-      // 直接把 Electron 当 Node 跑 runner 进程：终端不经过用户 shell，
-      // 因此不会回显任何命令行，终端里只剩程序自己的输出。
-      shellPath: process.execPath,
-      shellArgs: [runnerPath, encodedPayload],
-      // 终端里用的是 VS Code 自带的 Electron 可执行文件（process.execPath），
-      // 需要 ELECTRON_RUN_AS_NODE 才能以 Node 方式运行 terminalRunner.js。
-      env: { ELECTRON_RUN_AS_NODE: '1' },
+      // 不设置 shellPath：完全沿用用户默认的交互式 profile。
+      // 只发送一行调用临时包装脚本的命令，脚本内部负责清屏与设置 Electron Node 模式。
     });
     this.runTerminal = terminal;
     terminal.show(true);
+    terminal.sendText(commandForScript(scriptPath, shellKind), true);
 
     this.output.appendLine(`[运行] 已在终端“${terminalName}”中启动 ${displayName}（工作目录 ${cwd}）。`);
     this.output.appendLine('[运行] 程序在终端中独立运行，退出码不会回传到扩展。');
+  }
+
+  /**
+   * 把运行 runner 的包装脚本写到 `os.tmpdir()`（不污染用户工作区）。
+   *
+   * 文件名带时间戳与随机后缀，避免并发运行互相覆盖；Windows 用 `.cmd`（CRLF），
+   * 其他平台用 `.sh`（LF + 可执行位）。脚本内部先清屏抹掉 shell 回显的命令行，
+   * 再设置 `ELECTRON_RUN_AS_NODE=1` 让 `process.execPath` 以 Node 模式运行 runner。
+   * 批处理里路径的 `%` 会翻倍，避免被当成变量展开。
+   */
+  private async writeRunnerScript(
+    runnerPath: string,
+    encodedPayload: string
+  ): Promise<string> {
+    const isWindows = process.platform === 'win32';
+    const suffix = `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+    const extension = isWindows ? '.cmd' : '.sh';
+    const scriptPath = path.join(os.tmpdir(), `cp-runner-${suffix}${extension}`);
+
+    // 批处理里的路径必须把 % 翻倍；payload 只含 base64url 字符不可能含 %，
+    // 但统一转义，避免将来放宽编码时留下注入点。
+    const node = quoteForScript(process.execPath, isWindows);
+    const runner = quoteForScript(runnerPath, isWindows);
+    const payload = quoteForScript(encodedPayload, isWindows);
+
+    if (isWindows) {
+      const content = [
+        '@echo off',
+        'cls',
+        'chcp 65001 >nul',
+        'set "ELECTRON_RUN_AS_NODE=1"',
+        `${node} ${runner} ${payload}`,
+        '',
+      ].join('\r\n');
+      await writeFile(scriptPath, content, 'utf8');
+    } else {
+      const content = [
+        '#!/bin/sh',
+        "printf '\\033[2J\\033[3J\\033[H'",
+        `ELECTRON_RUN_AS_NODE=1 ${node} ${runner} ${payload}`,
+        '',
+      ].join('\n');
+      await writeFile(scriptPath, content, { encoding: 'utf8', mode: 0o755 });
+    }
+    // POSIX 上 writeFile 的 mode 会受 umask 影响，显式确认可执行位。
+    if (!isWindows) {
+      await chmod(scriptPath, 0o755);
+    }
+    return scriptPath;
   }
 
   /** prepare + compile + launch；异常写入输出面板并提示用户。 */
