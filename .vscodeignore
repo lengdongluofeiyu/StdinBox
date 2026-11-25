@@ -1,0 +1,13 @@
+.vscode/**
+src/**
+docs/**
+tsconfig.json
+package-lock.json
+.gitignore
+.gitattributes
+**/*.map
+**/*.ts
+node_modules/**
+.acl-recovery/**
+.probe*.txt
+*.vsix
