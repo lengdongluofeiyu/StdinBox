@@ -1,0 +1,39 @@
+# 更新日志
+
+本文件的格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
+
+## [Unreleased]
+
+首个版本（`0.1.0`）的内容，尚未正式发布，发布日期待定。
+
+### 新增
+
+- 资源管理器中的「题目输入 · CP Runner」面板（Webview 视图），用于粘贴和编辑标准输入。
+- 输入按源文件绑定：切换编辑器文件时面板自动切换对应输入，各文件互不影响；在面板中编辑即自动保存，无需手动保存。
+- 文件重命名/移动后绑定关系迁移：目标路径没有输入时把原输入迁到新路径并清理旧记录，目标路径已有输入时保留目标内容、不覆盖。
+- 运行：编译 C/C++ 或启动 Python，并把面板内容注入 stdin，默认输出到 VS Code 集成终端。
+- 语言与标准选择：自动检测，或指定 C++11/17/20/23、C11/17、Python。
+- 调试：C/C++ 优先使用 cpptools（`cppdbg`，`-g -O0` 编译，`args: ['<', stdinPath]` 重定向输入），未安装时回退 CodeLLDB（`lldb`，用 `stdio` 输入路径接入同一份输入）；两者都缺失时给出带「安装扩展」按钮的提示。Python 使用 debugpy，并生成 wrapper 先设置 `sys.stdin` 再用 `runpy` 执行源文件，断点仍命中用户源码。
+- 工具链配置：`cpRunner.compilers.gppPath` / `gccPath` / `pythonPath` 支持完整路径；非 Windows 平台在 `pythonPath` 保持默认时使用 `python3`。
+- 额外参数：`cpRunner.args.cpp` / `args.c` / `args.python` 以数组形式追加，每项是一个独立参数，不会被 shell 重新拆分。
+- 编译参数安全传递：编译器以 `spawn`（`shell: false`）直接启动，参数以数组传入，不拼接命令行。
+- 运行缓存位置可选：`cpRunner.storage.workspaceOnly`（默认 `true`）为真时写入当前工作区根目录的 `.vsc-runner/`，为 `false` 时写入源文件所在目录旁。
+- Windows 独立控制台窗口：`cpRunner.run.externalConsole`。
+- 运行前自动保存：`cpRunner.run.saveBeforeRun`。
+- 调试控制台选择：`cpRunner.debug.console`（`integratedTerminal` / `internalConsole` / `newExternalWindow`），映射到各调试器自己的控制台字段。
+- 终端运行脚本：集成终端里通过独立的 `terminalRunner.js` 启动被测程序，由它打开输入文件并 pipe 到程序 stdin，程序的 stdout/stderr 直接继承终端（保留颜色与交互），结束时汇报退出码；运行请求整体编码为 base64url 作为唯一参数传递，路径含空格、中文、引号或 `%`、`$`、`&` 时不会被 shell 二次解释。
+- 命令：`cpRunner.run`、`cpRunner.debug`、`cpRunner.clearInput`、`cpRunner.showInput`、`cpRunner.openSettings`、`cpRunner.revealFile`。
+- 入口：代码顶部 CodeLens（`CpRunnerCodeLensProvider`）、编辑器标题栏按钮、命令面板，以及输入面板内的 `Ctrl+Enter`（运行）与 `Ctrl+Shift+Enter`（调试）。
+- 输入持久化到 VS Code 工作区状态（`workspaceState`）；无工作区时依赖 VS Code 自身的空窗口存储，不保证跨会话永久保留。
+- 受限模式（Workspace Trust）下不自动运行。
+
+### 说明
+
+- 本版本不是在线评测或答案检查器，不抓取网页样例，也不提供多测试用例的批量运行与预期输出 diff。
+- 调试依赖本机工具链（`gdb` / `lldb` / 可用的 Python 解释器）与已安装的调试扩展，扩展不会自动安装编译器或调试器。
+- `cpRunner.debug.console` 为 `internalConsole` 时，cpptools 的自动 stdin 重定向能力可能受限，需要交互式输入时建议使用 `integratedTerminal`。
+- 中文输出编码取决于本机工具链与终端代码页，不做转码保证。
+
+## [0.1.0]
+
+尚未正式发布，发布日期待定；上面 `Unreleased` 的内容将在发布时归入本版本。

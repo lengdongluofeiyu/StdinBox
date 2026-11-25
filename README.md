@@ -1,0 +1,176 @@
+# 竞赛输入助手 · CP Input Runner
+
+给算法竞赛选手和机试学生用的 VS Code 扩展：在资源管理器里固定一块**标准输入面板**，输入按代码文件独立保存，运行或调试当前文件时自动把这段输入喂给程序的 stdin。不用再手写 `freopen`、不用反复开终端粘贴样例、不用为每道题准备一个 `input.txt`。
+
+发布名 `local-dev.cp-input-runner`，当前版本 `0.1.0`（首个版本）。
+
+## 功能
+
+- **按文件绑定的标准输入**：每个源文件一份独立输入，切换编辑器文件时面板自动跟着切换，不会串题；文件重命名或移动后绑定关系随之迁移。
+- **输入自动保存**：在面板里输入的内容自动保存到当前源文件，不需要点保存，切换文件后再回来内容还在。
+- **一键运行**：编译（C/C++）或直接启动（Python），自动把面板内容注入 stdin，默认输出到 VS Code 集成终端。
+- **语言与标准可选**：自动检测，或手动指定 C++11/17/20/23、C11/17、Python。
+- **断点调试**：复用同一份输入，在源文件行号旁打断点后直接调试。C/C++ 优先用 cpptools，未安装时回退 CodeLLDB；Python 用 debugpy。
+- **工具链路径可配**：`g++`、`gcc`、`python` 都可以填完整路径，适合 Windows 上装了多个 MinGW / 多个 Python 的情况。
+- **额外编译参数**：`cpRunner.args.*` 以数组形式追加，每个参数是独立元素，例如 `-Wall`、`-Wextra` 写成两项。
+- **Windows 独立黑窗**：`cpRunner.run.externalConsole` 打开后改用独立控制台窗口运行，方便交互式程序。
+- **无网络**：不会把输入内容或代码发送到任何网络服务。
+
+## 安装前置
+
+| 依赖 | 说明 |
+| --- | --- |
+| VS Code | `>= 1.85` |
+| C/C++ | `g++`（C++）、`gcc`（C）可执行文件，需在 `PATH` 中或通过 `cpRunner.compilers.*Path` 指定 |
+| Python | `python` 可执行文件（非 Windows 平台默认 `python3`），同上 |
+| C/C++ 调试 | 调试扩展 `ms-vscode.cpptools`，未安装时回退 `vadimcn.vscode-lldb`（CodeLLDB） |
+| Python 调试 | 调试扩展 `ms-python.debugpy` |
+
+只写 C++ 就不需要 Python，反之亦然；调试能力对应的扩展只在真正用调试功能时才需要。
+
+调试还需要**本机的调试工具链**和相应配置：C/C++ 要装好 `gdb`（Linux / Windows）或 `lldb`（macOS），Python 要能被 debugpy 启动的解释器。本扩展只负责生成调试配置，**不会自动安装编译器或调试器**。
+
+## 安装
+
+### 从源码开发安装
+
+```bash
+npm install
+npm run compile
+```
+
+然后在 VS Code 中打开本仓库，按 `F5` 启动「扩展开发宿主」（Run Extension）窗口，在新窗口里打开你的代码文件即可看到面板。
+
+### 打包成 VSIX
+
+```bash
+npm run package
+code --install-extension cp-input-runner-0.1.0.vsix
+```
+
+## 使用步骤
+
+1. 打开**单个源文件**或一个**工作区**（目录）。支持 `.c`、`.cpp`、`.py`。
+2. 在**资源管理器底部**找到「**题目输入 · CP Runner**」面板。不同布局下它可能出现在资源管理器侧边栏或独立面板区域；找不到时见下方「故障排除」。
+3. 把题目样例粘贴进输入框。
+4. 语言选择框保持「自动检测」即可；需要固定标准（例如必须用 C++20）时手动选。
+5. 点「运行」，或在输入面板内按 `Ctrl+Enter`。
+6. 需要单步调试时，先在源文件行号左侧打上断点，再点「调试」，或在输入面板内按 `Ctrl+Shift+Enter`。
+
+其他入口：
+
+- **编辑器顶部 CodeLens**：C/C++/Python 源文件顶部会显示运行 / 调试入口，点一下即可。
+- **编辑器标题栏**：C/C++/Python 文件的标题栏右侧有运行与调试图标按钮。
+- **命令面板**（`Ctrl+Shift+P`）：`CP Runner: 运行当前文件`、`CP Runner: 调试当前文件`、`CP Runner: 清空当前题目输入`、`CP Runner: 打开题目输入`、`CP Runner: 打开绑定代码`、`CP Runner: 打开设置`。
+- **视图标题栏**：打开题目输入面板、清空输入。
+
+> 快捷键在输入面板获得焦点时生效，避免和编辑器自身的按键冲突。
+
+## 输入如何保存
+
+- 切换编辑器文件时，面板自动切换到该文件绑定的输入，各文件互不影响。
+- 在面板里打字即自动保存，无需手动保存；文件重命名或移动后，原输入会跟到新路径上（新路径已有输入时保留新路径的内容，不覆盖）。
+- 输入存放在 VS Code 的**工作区状态**（`workspaceState`）里。有工作区时它属于该工作区；用空窗口打开的单个文件依赖 VS Code 自身的空窗口存储，**不保证跨会话永久保留**。重要输入请另外留存一份。
+- 运行缓存与注入用的输入文件默认写在 `<workspace>/.vsc-runner/`；把 `cpRunner.storage.workspaceOnly` 设为 `false`，或当前没有工作区时，写在源文件所在目录旁。这是运行期产物，可以随时删除。
+- 建议把 `.vsc-runner/` 加入竞赛项目的忽略列表（`.gitignore`），避免把编译产物提交进仓库。
+- 输入只在本机流转，不会发送到网络。
+
+## 配置
+
+所有设置都在 `cpRunner.*` 下，可在「设置」里搜索 `cpRunner`，或直接编辑 `settings.json`。
+
+| 设置项 | 类型 | 默认值 | 说明 |
+| --- | --- | --- | --- |
+| `cpRunner.compilers.gppPath` | string | `g++` | C++ 编译器完整路径或命令名 |
+| `cpRunner.compilers.gccPath` | string | `gcc` | C 编译器完整路径或命令名 |
+| `cpRunner.compilers.pythonPath` | string | `python` | Python 解释器完整路径或命令名 |
+| `cpRunner.standard.cpp` | enum | `cpp17` | `cpp11` / `cpp17` / `cpp20` / `cpp23`，对应 `-std=c++NN` |
+| `cpRunner.standard.c` | enum | `c11` | `c11` / `c17`，对应 `-std=cNN` |
+| `cpRunner.args.cpp` | string[] | `[]` | 编译 C++ 时追加的额外参数 |
+| `cpRunner.args.c` | string[] | `[]` | 编译 C 时追加的额外参数 |
+| `cpRunner.args.python` | string[] | `[]` | 运行 Python 时追加给解释器的参数 |
+| `cpRunner.run.externalConsole` | boolean | `false` | 仅 Windows 生效，用独立控制台窗口运行 |
+| `cpRunner.storage.workspaceOnly` | boolean | `true` | `true` = 运行缓存放当前工作区根目录的 `.vsc-runner/`；`false` = 放源文件所在目录旁 |
+| `cpRunner.run.saveBeforeRun` | boolean | `true` | 运行或调试前自动保存当前文件 |
+| `cpRunner.debug.console` | enum | `integratedTerminal` | `integratedTerminal` / `internalConsole` / `newExternalWindow` |
+
+### 示例 settings.json
+
+Windows 路径含空格时，JSON 里用双反斜杠或正斜杠都可以：
+
+```json
+{
+  "cpRunner.compilers.gppPath": "C:\\Program Files\\mingw64\\bin\\g++.exe",
+  "cpRunner.compilers.gccPath": "C:/Program Files/mingw64/bin/gcc.exe",
+  "cpRunner.compilers.pythonPath": "C:\\Users\\me\\AppData\\Local\\Programs\\Python\\311\\python.exe",
+  "cpRunner.standard.cpp": "cpp17",
+  "cpRunner.args.cpp": ["-Wall", "-Wextra"],
+  "cpRunner.storage.workspaceOnly": true,
+  "cpRunner.run.saveBeforeRun": true,
+  "cpRunner.run.externalConsole": false,
+  "cpRunner.debug.console": "integratedTerminal"
+}
+```
+
+额外参数是**数组**，每个参数是数组里的一个独立元素：`-Wall` 和 `-Wextra` 要写成两项 `["-Wall", "-Wextra"]`，不要合成一个字符串 `"-Wall -Wextra"`（那样会被当成单个参数传给编译器而报错）。
+
+### 关于 `python` 命令
+
+Windows 上 `python` 有时会被 Microsoft Store 的应用执行别名截获，运行后没有任何输出或直接弹出商店页面。遇到这种情况，把 `cpRunner.compilers.pythonPath` 填成解释器的完整路径（`python.exe` 的实际位置）即可绕开。
+
+非 Windows 平台（Linux / macOS）把 `pythonPath` 留为默认值时，实际使用的是 `python3`；要指定别的解释器（例如虚拟环境里的），填完整路径即可。
+
+## 调试
+
+调试需要本机具备对应的调试器：C/C++ 要 `gdb` 或 `lldb`，Python 要能被 debugpy 启动的解释器。本扩展只生成调试配置并交给已安装的调试扩展，**不会自动安装编译器或调试器**。
+
+### C / C++
+
+- 编译时带 `-g -O0`，保证可断点、变量可查看。
+- 在源文件行号左侧点一下打断点，再点「调试」或 `Ctrl+Shift+Enter`。
+- 调试器按扩展可用性选择：装了 `ms-vscode.cpptools` 就用 cpptools（`cppdbg`），否则回退 CodeLLDB（`vadimcn.vscode-lldb`，`lldb`）；两者都没装会提示安装。
+- 两种调试器注入 stdin 的方式不同，扩展已按各自约定生成：
+  - cpptools：调试参数里用 `['<', stdinPath]` 把面板输入重定向到 stdin。
+  - CodeLLDB：用 `stdio` 输入路径（`stdio: [stdinPath, null, null]`）接入同一份输入。
+- `cpRunner.debug.console` 设为 `internalConsole` 时，cpptools 的自动 stdin 重定向能力可能受限（调试控制台不是真正的终端）；需要交互式输入时建议用 `integratedTerminal`。
+
+### Python
+
+- 调试通过一个 wrapper 先设置 `sys.stdin`，再用 `runpy` 执行源文件，因此断点能命中原源文件的对应行。
+- 若 `cpRunner.debug.console` 设为 `internalConsole` 时无法交互输入，改回 `integratedTerminal`。
+
+### 外部控制台
+
+`cpRunner.run.externalConsole` 仅 Windows 生效，用来打开独立的控制台窗口；其他平台忽略此设置。
+
+## 故障排除
+
+| 现象 | 可能原因与处理 |
+| --- | --- |
+| 报 `ENOENT` 或 `g++: not recognized` / `不是内部或外部命令` | 编译器不在 `PATH`。把 `cpRunner.compilers.gppPath`（以及 `gccPath`）设为完整路径 |
+| Python 运行后毫无反应 | `python` 被 Windows 商店别名截获，把 `cpRunner.compilers.pythonPath` 指向真实 `python.exe` |
+| 路径含空格时启动失败 | 设置里保留完整路径、用 JSON 双反斜杠或正斜杠；不要在路径前后加引号 |
+| 改了输入但程序读到的还是旧内容 | 确认面板顶部显示的路径就是当前文件；同名文件（如两个 `main.cpp`）分别绑定，注意看路径 |
+| 找不到侧边栏面板 | 视图位于资源管理器容器底部，可能需要向下滚动；或命令面板执行 `CP Runner: 打开题目输入` |
+| 点调试提示找不到调试器 | C/C++ 装 `ms-vscode.cpptools`（或 `vadimcn.vscode-lldb`），Python 装 `ms-python.debugpy`；本机还要有 `gdb` / `lldb` / 可用的 Python 解释器 |
+| 中文输出乱码 | 编码取决于本机工具链与终端代码页，扩展不做转码保证；可调整终端编码或源码编码后重试 |
+
+## 已知范围
+
+这是第一个版本，明确**不做**以下事情：
+
+- 不是在线评测系统，也不检查答案对错。
+- 不抓取网页上的题目样例。
+- 不提供多测试用例的批量运行与预期输出 diff。
+
+这些是后续可能的方向，当前版本不承诺。
+
+运行缓存的存放位置由 `cpRunner.storage.workspaceOnly` 决定：默认 `true` 写在当前工作区根目录的 `.vsc-runner/`，设为 `false` 时写在源文件所在目录旁。
+
+## 安全
+
+扩展会编译并执行你打开的代码，请**只对本地可信文件使用**。不要用它运行来源不明的代码或脚本。受限模式（Workspace Trust）下不会自动运行。
+
+## 许可
+
+MIT，见 [LICENSE](LICENSE)。
