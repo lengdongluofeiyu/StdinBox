@@ -151,6 +151,7 @@ class CpRunnerExtension implements InputViewDelegate {
     this.boundUri = undefined;
     this.operation = undefined;
     this.status = undefined;
+    this.runner.dispose();
   }
 
   // ---------------------------------------------------------------- delegate

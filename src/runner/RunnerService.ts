@@ -285,10 +285,18 @@ export function resolveTerminalShell(platform: NodeJS.Platform = process.platfor
 }
 
 export class RunnerService {
+  /** 复用的运行终端：同一扩展会话内所有运行都在这一个终端里，避免标签堆积。 */
+  private runTerminal: vscode.Terminal | undefined;
+
   public constructor(
     private readonly context: Pick<vscode.ExtensionContext, 'extensionPath'>,
     private readonly output: vscode.OutputChannel
   ) {}
+
+  /** 释放缓存的终端引用（终端已被用户关闭时不要继续复用）。 */
+  public dispose(): void {
+    this.runTerminal = undefined;
+  }
 
   /**
    * 校验文档、解析语言、生成编译计划并把输入写入 stdin 文件。
@@ -430,6 +438,18 @@ export class RunnerService {
 
     const terminalName = `CP Runner · ${displayName}`;
     const encodedPayload = encodeExecutionRequest(request);
+
+    // 清理同名遗留终端（例如上一个会话留下的），避免用户看到多个同名标签。
+    for (const existing of vscode.window.terminals) {
+      if (existing.name === terminalName) {
+        existing.dispose();
+      }
+    }
+
+    // 复用同一个终端：已有一个仍然存活的就 dispose 掉重建（VS Code 的 Terminal
+    // 一旦启动进程就无法再换 shellArgs 重跑，所以"清屏重跑"要靠重建终端实现）。
+    // 这样同一时刻最多只留一个 CP Runner 终端，不会随运行次数堆积标签。
+    this.runTerminal?.dispose();
     const terminal = vscode.window.createTerminal({
       name: terminalName,
       cwd,
@@ -441,6 +461,7 @@ export class RunnerService {
       // 需要 ELECTRON_RUN_AS_NODE 才能以 Node 方式运行 terminalRunner.js。
       env: { ELECTRON_RUN_AS_NODE: '1' },
     });
+    this.runTerminal = terminal;
     terminal.show(true);
 
     this.output.appendLine(`[运行] 已在终端“${terminalName}”中启动 ${displayName}（工作目录 ${cwd}）。`);
