@@ -1,0 +1,254 @@
+{
+  "name": "cp-input-runner",
+  "displayName": "竞赛输入助手 · CP Input Runner",
+  "description": "为算法竞赛与刷题场景提供题目输入管理：在资源管理器中固定一块输入面板，按文件绑定 stdin，一键编译运行或调试当前代码。",
+  "version": "0.1.0",
+  "publisher": "local-dev",
+  "private": true,
+  "license": "MIT",
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "main": "./dist/extension.js",
+  "categories": [
+    "Other"
+  ],
+  "keywords": [
+    "competitive-programming",
+    "cpp",
+    "runner"
+  ],
+  "activationEvents": [],
+  "extensionKind": [
+    "workspace",
+    "ui"
+  ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": false,
+      "description": "本扩展会编译并执行工作区中的代码，受限模式下不自动运行。"
+    },
+    "virtualWorkspaces": false
+  },
+  "scripts": {
+    "vscode:prepublish": "npm run compile",
+    "compile": "tsc -p ./",
+    "watch": "tsc -w -p ./",
+    "test": "npm run compile && node --test dist/test",
+    "check": "tsc -p ./ --noEmit",
+    "package": "vsce package --no-dependencies"
+  },
+  "contributes": {
+    "views": {
+      "explorer": [
+        {
+          "id": "cpRunner.inputView",
+          "name": "题目输入 · CP Runner",
+          "when": "true",
+          "visibility": "visible",
+          "type": "webview"
+        }
+      ]
+    },
+    "commands": [
+      {
+        "command": "cpRunner.run",
+        "title": "CP Runner: 运行当前文件",
+        "icon": "$(play)"
+      },
+      {
+        "command": "cpRunner.debug",
+        "title": "CP Runner: 调试当前文件",
+        "icon": "$(debug-alt)"
+      },
+      {
+        "command": "cpRunner.clearInput",
+        "title": "CP Runner: 清空当前题目输入",
+        "icon": "$(clear-all)"
+      },
+      {
+        "command": "cpRunner.openSettings",
+        "title": "CP Runner: 打开设置",
+        "icon": "$(gear)"
+      },
+      {
+        "command": "cpRunner.showInput",
+        "title": "CP Runner: 打开题目输入",
+        "icon": "$(input)"
+      },
+      {
+        "command": "cpRunner.revealFile",
+        "title": "CP Runner: 打开绑定代码",
+        "icon": "$(go-to-file)"
+      }
+    ],
+    "menus": {
+      "commandPalette": [
+        {
+          "command": "cpRunner.run"
+        },
+        {
+          "command": "cpRunner.debug"
+        },
+        {
+          "command": "cpRunner.clearInput"
+        },
+        {
+          "command": "cpRunner.openSettings"
+        },
+        {
+          "command": "cpRunner.showInput"
+        },
+        {
+          "command": "cpRunner.revealFile"
+        }
+      ],
+      "editor/title": [
+        {
+          "command": "cpRunner.run",
+          "when": "editorLangId =~ /^(c|cpp|python)$/",
+          "group": "navigation"
+        },
+        {
+          "command": "cpRunner.debug",
+          "when": "editorLangId =~ /^(c|cpp|python)$/",
+          "group": "navigation"
+        }
+      ],
+      "view/title": [
+        {
+          "command": "cpRunner.showInput",
+          "when": "view == cpRunner.inputView",
+          "group": "navigation"
+        },
+        {
+          "command": "cpRunner.clearInput",
+          "when": "view == cpRunner.inputView",
+          "group": "navigation"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "竞赛输入助手",
+      "properties": {
+        "cpRunner.compilers.gppPath": {
+          "type": "string",
+          "default": "g++",
+          "scope": "resource",
+          "description": "本机 g++ 的完整路径或命令名。"
+        },
+        "cpRunner.compilers.gccPath": {
+          "type": "string",
+          "default": "gcc",
+          "scope": "resource",
+          "description": "本机 gcc 的完整路径或命令名。"
+        },
+        "cpRunner.compilers.pythonPath": {
+          "type": "string",
+          "default": "python",
+          "scope": "resource",
+          "description": "Python 解释器的完整路径或命令名（Windows 默认 python，其他平台由代码选择）。"
+        },
+        "cpRunner.standard.cpp": {
+          "type": "string",
+          "default": "cpp17",
+          "enum": [
+            "cpp11",
+            "cpp17",
+            "cpp20",
+            "cpp23"
+          ],
+          "enumDescriptions": [
+            "C++11 (-std=c++11)",
+            "C++17 (-std=c++17)",
+            "C++20 (-std=c++20)",
+            "C++23 (-std=c++23)"
+          ],
+          "scope": "resource",
+          "description": "编译 C++ 时使用的语言标准。"
+        },
+        "cpRunner.standard.c": {
+          "type": "string",
+          "default": "c11",
+          "enum": [
+            "c11",
+            "c17"
+          ],
+          "enumDescriptions": [
+            "C11 (-std=c11)",
+            "C17 (-std=c17)"
+          ],
+          "scope": "resource",
+          "description": "编译 C 时使用的语言标准。"
+        },
+        "cpRunner.args.cpp": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "scope": "resource",
+          "description": "编译 C++ 时附加的额外编译器参数，例如 -Wall。"
+        },
+        "cpRunner.args.c": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "scope": "resource",
+          "description": "编译 C 时附加的额外编译器参数。"
+        },
+        "cpRunner.args.python": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "scope": "resource",
+          "description": "运行 Python 时附加给解释器的参数，例如 -u。"
+        },
+        "cpRunner.run.externalConsole": {
+          "type": "boolean",
+          "default": false,
+          "scope": "window",
+          "description": "Windows 上使用独立控制台窗口运行程序。"
+        },
+        "cpRunner.storage.workspaceOnly": {
+          "type": "boolean",
+          "default": true,
+          "scope": "window",
+          "description": "运行缓存是否放工作区根目录。"
+        },
+        "cpRunner.run.saveBeforeRun": {
+          "type": "boolean",
+          "default": true,
+          "scope": "window",
+          "description": "运行或调试前自动保存当前文件。"
+        },
+        "cpRunner.debug.console": {
+          "type": "string",
+          "default": "integratedTerminal",
+          "enum": [
+            "integratedTerminal",
+            "internalConsole",
+            "newExternalWindow"
+          ],
+          "enumDescriptions": [
+            "在 VS Code 集成终端中调试",
+            "在 VS Code 调试控制台中调试",
+            "在新的外部窗口中调试"
+          ],
+          "scope": "window",
+          "description": "调试时使用的控制台类型。"
+        }
+      }
+    }
+  },
+  "devDependencies": {
+    "@types/node": "^20.17.10",
+    "@types/vscode": "^1.85.0",
+    "@vscode/vsce": "^2.32.0",
+    "typescript": "~5.7.3"
+  }
+}
