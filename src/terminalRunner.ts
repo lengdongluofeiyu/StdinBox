@@ -25,7 +25,7 @@ const TAG = '[CP Runner]';
 
 /** 统一的错误输出：走 stderr，并标记退出码失败。 */
 function fail(message: string): void {
-  process.stderr.write(`${TAG} ${message}\n`);
+  process.stderr.write(`\n${TAG} ${message}\n`);
   process.exitCode = 1;
 }
 
@@ -119,12 +119,13 @@ function spawnChild(
 
 /** 汇报结束状态；只设置 exitCode，保持终端可继续查看输出。 */
 function reportClose(code: number | null, signal: NodeJS.Signals | null): void {
+  // 先输出空行，把结束提示与程序自己的输出分开。
   if (signal) {
-    process.stderr.write(`${TAG} 程序被信号 ${signal} 终止。\n`);
+    process.stderr.write(`\n${TAG} 程序被信号 ${signal} 终止。\n`);
   } else if (code === 0) {
-    process.stderr.write(`${TAG} 程序正常结束（退出码 0）。\n`);
+    process.stderr.write(`\n${TAG} 程序正常结束（退出码 0）。\n`);
   } else {
-    process.stderr.write(`${TAG} 程序结束，退出码 ${code ?? 1}。\n`);
+    process.stderr.write(`\n${TAG} 程序结束，退出码 ${code ?? 1}。\n`);
   }
   process.exitCode = code ?? 1;
 }

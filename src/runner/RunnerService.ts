@@ -407,8 +407,8 @@ export class RunnerService {
   /**
    * 在集成终端（或 Windows 独立控制台）中启动程序。
    *
-   * 命令经 {@link encodeExecutionRequest} + {@link createRunnerCommand} 生成，
-   * 路径与参数不参与 shell 拼接；程序退出码不会回传扩展。
+   * 运行请求经 {@link encodeExecutionRequest} 编码后作为 shellArgs 直接传给 runner，
+   * 不经过用户 shell、不回显命令行；程序退出码不会回传扩展。
    */
   public async launch(plan: CompilePlan, workspaceRoot: string | undefined): Promise<void> {
     const cwd = resolveRunCwd(plan, workspaceRoot);
@@ -428,33 +428,21 @@ export class RunnerService {
       return;
     }
 
-    const shell = resolveTerminalShell(process.platform);
     const terminalName = `CP Runner · ${displayName}`;
-    const terminalOptions: vscode.TerminalOptions = {
+    const encodedPayload = encodeExecutionRequest(request);
+    const terminal = vscode.window.createTerminal({
       name: terminalName,
       cwd,
+      // 直接把 Electron 当 Node 跑 runner 进程：终端不经过用户 shell，
+      // 因此不会回显任何命令行，终端里只剩程序自己的输出。
+      shellPath: process.execPath,
+      shellArgs: [runnerPath, encodedPayload],
       // 终端里用的是 VS Code 自带的 Electron 可执行文件（process.execPath），
       // 需要 ELECTRON_RUN_AS_NODE 才能以 Node 方式运行 terminalRunner.js。
       env: { ELECTRON_RUN_AS_NODE: '1' },
-    };
-    // 只在需要锁定 shell 时才指定 shellPath，否则完全沿用用户默认 profile（含其 shellArgs）。
-    if (shell.shellPath !== undefined) {
-      terminalOptions.shellPath = shell.shellPath;
-    }
-
-    const terminal = vscode.window.createTerminal(terminalOptions);
+    });
     terminal.show(true);
-    terminal.sendText(
-      createRunnerCommand(
-        process.execPath,
-        runnerPath,
-        encodeExecutionRequest(request),
-        shell.shellKind
-      ),
-      true
-    );
 
-    this.output.appendLine(`[运行] 终端 shell：${shell.reason}（${shell.shellKind}）。`);
     this.output.appendLine(`[运行] 已在终端“${terminalName}”中启动 ${displayName}（工作目录 ${cwd}）。`);
     this.output.appendLine('[运行] 程序在终端中独立运行，退出码不会回传到扩展。');
   }
