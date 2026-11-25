@@ -624,7 +624,8 @@ class CpRunnerExtension implements InputViewDelegate {
   }
 
   private async showInput(): Promise<void> {
-    await vscode.commands.executeCommand('workbench.view.explorer');
+    // 容器已迁移到独立 activitybar 视图（cp-runner），聚焦它而不是资源管理器。
+    await vscode.commands.executeCommand('workbench.view.extension.cp-runner');
     await vscode.commands.executeCommand('cpRunner.inputView.focus');
     this.provider.reveal();
   }

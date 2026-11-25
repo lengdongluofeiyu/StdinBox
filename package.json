@@ -43,11 +43,20 @@
     "package": "vsce package --no-dependencies"
   },
   "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "cp-runner",
+          "title": "竞赛助手",
+          "icon": "media/cp-runner.svg"
+        }
+      ]
+    },
     "views": {
-      "explorer": [
+      "cp-runner": [
         {
           "id": "cpRunner.inputView",
-          "name": "题目输入 · CP Runner",
+          "name": "题目输入",
           "when": "true",
           "visibility": "visible",
           "type": "webview"
