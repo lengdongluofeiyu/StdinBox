@@ -1,0 +1,325 @@
+/**
+ * `runner/RunnerService.ts` 的单元测试。
+ *
+ * 这些模块依赖 `vscode`，而测试跑在纯 Node（`node --test dist/test`）下，
+ * 因此这里用 `Module._load` 钩子注入一个最小 `vscode` 替身，
+ * 只覆盖纯逻辑（设置读取、语言选择、路径反查、工作区根与 shell 判定），
+ * 不启动真实终端，也不真正编译。
+ *
+ * 所有路径都用 `path.join` 生成，保证断言在任意平台成立。
+ */
+
+import { strict as assert } from 'assert';
+import Module from 'node:module';
+import * as path from 'node:path';
+import { test } from 'node:test';
+
+import type * as vscode from 'vscode';
+
+import type { CompilePlan } from '../core/compilePlan';
+
+interface LoaderModule {
+  _load(request: string, parent: unknown, isMain: boolean): unknown;
+}
+
+/** 可变的配置与工作区状态，供替身读取。 */
+const state: {
+  settings: Map<string, unknown>;
+  workspaceFolderPath: string | undefined;
+} = {
+  settings: new Map<string, unknown>(),
+  workspaceFolderPath: undefined,
+};
+
+/** 工作目录：测试里所有路径都挂在这个绝对路径下。 */
+const WORK = path.join(process.cwd(), 'work');
+
+function setSetting(key: string, value: unknown): void {
+  state.settings.set(key, value);
+}
+
+function resetState(): void {
+  state.settings.clear();
+  state.workspaceFolderPath = undefined;
+}
+
+const vscodeStub = {
+  workspace: {
+    getConfiguration(section?: string) {
+      return {
+        get(key: string, defaultValue?: unknown): unknown {
+          const fullKey = section ? `${section}.${key}` : key;
+          return state.settings.has(fullKey) ? state.settings.get(fullKey) : defaultValue;
+        },
+      };
+    },
+    getWorkspaceFolder(): unknown {
+      const folderPath = state.workspaceFolderPath;
+      if (folderPath === undefined) {
+        return undefined;
+      }
+      return { uri: { scheme: 'file', fsPath: folderPath, path: folderPath } };
+    },
+  },
+};
+
+function installVscodeStub(): void {
+  const loader = Module as unknown as LoaderModule;
+  const original = loader._load;
+  loader._load = function (request: string, parent: unknown, isMain: boolean): unknown {
+    if (request === 'vscode') {
+      return vscodeStub;
+    }
+    return original.call(loader, request, parent, isMain);
+  };
+}
+
+installVscodeStub();
+
+// 必须在安装替身之后加载被测模块。
+const runnerService = require('../runner/RunnerService') as typeof import('../runner/RunnerService');
+const {
+  RunnerService,
+  isPythonPlan,
+  locateSourcePath,
+  readChoice,
+  readCompilerSettings,
+  resolveRunCwd,
+  resolveTerminalShell,
+} = runnerService;
+
+function fakeDocument(fsPath: string, languageId: string): vscode.TextDocument {
+  return {
+    uri: { scheme: 'file', fsPath, path: fsPath.split(path.sep).join('/') },
+    languageId,
+  } as unknown as vscode.TextDocument;
+}
+
+function fakeOutput(): vscode.OutputChannel {
+  return { appendLine() {}, append() {} } as unknown as vscode.OutputChannel;
+}
+
+const SOURCE = path.join(WORK, 'a.cpp');
+const BIN_DIR = path.join(WORK, 'bin');
+const PROGRAM = path.join(BIN_DIR, 'a.exe');
+const STDIN = path.join(BIN_DIR, 'a.stdin.txt');
+
+function fakePlan(overrides: Partial<CompilePlan> = {}): CompilePlan {
+  return {
+    language: 'cpp',
+    compiler: 'g++',
+    compilerArgs: ['-std=c++17', '-g', SOURCE, '-o', PROGRAM],
+    program: PROGRAM,
+    programArgs: [],
+    stdinPath: STDIN,
+    needsCompile: true,
+    ...overrides,
+  };
+}
+
+test('readCompilerSettings 返回默认编译器与平台相关 Python 解释器', () => {
+  resetState();
+  const settings = readCompilerSettings(fakeDocument(SOURCE, 'cpp'));
+  assert.equal(settings.gppPath, 'g++');
+  assert.equal(settings.gccPath, 'gcc');
+  assert.equal(settings.pythonPath, process.platform === 'win32' ? 'python' : 'python3');
+  assert.deepEqual(settings.cppArgs, []);
+  assert.deepEqual(settings.cArgs, []);
+  assert.deepEqual(settings.pythonArgs, []);
+});
+
+test('readCompilerSettings 使用配置路径并去掉首尾空白', () => {
+  resetState();
+  const gpp = path.join(WORK, 'mingw', 'g++.exe');
+  const python = path.join(WORK, 'Python311', 'python.exe');
+  setSetting('cpRunner.compilers.gppPath', `  ${gpp}  `);
+  setSetting('cpRunner.compilers.pythonPath', ` ${python} `);
+  const settings = readCompilerSettings(fakeDocument(SOURCE, 'cpp'));
+  assert.equal(settings.gppPath, gpp);
+  assert.equal(settings.pythonPath, python);
+});
+
+test('readCompilerSettings 忽略空白路径并回退默认值', () => {
+  resetState();
+  setSetting('cpRunner.compilers.gccPath', '   ');
+  const settings = readCompilerSettings(fakeDocument(path.join(WORK, 'a.c'), 'c'));
+  assert.equal(settings.gccPath, 'gcc');
+});
+
+test('readCompilerSettings 过滤非字符串参数与空项', () => {
+  resetState();
+  setSetting('cpRunner.args.cpp', ['-Wall', '  -O2  ', '', 42, null, '-Wextra']);
+  setSetting('cpRunner.args.c', '-Wall');
+  setSetting('cpRunner.args.python', ['-u']);
+  const settings = readCompilerSettings(fakeDocument(SOURCE, 'cpp'));
+  assert.deepEqual(settings.cppArgs, ['-Wall', '-O2', '-Wextra']);
+  assert.deepEqual(settings.cArgs, []);
+  assert.deepEqual(settings.pythonArgs, ['-u']);
+});
+
+test('readCompilerSettings 在非 Windows 上把默认 python 换成 python3', () => {
+  resetState();
+  setSetting('cpRunner.compilers.pythonPath', 'python');
+  const settings = readCompilerSettings(fakeDocument(path.join(WORK, 'a.py'), 'python'));
+  assert.equal(settings.pythonPath, process.platform === 'win32' ? 'python' : 'python3');
+});
+
+test('readChoice 原样返回显式选择', () => {
+  resetState();
+  const document = fakeDocument(SOURCE, 'cpp');
+  const choices = ['cpp11', 'cpp17', 'cpp20', 'cpp23', 'c11', 'c17', 'python'] as const;
+  for (const choice of choices) {
+    assert.equal(readChoice(document, choice), choice);
+  }
+});
+
+test('readChoice 在 auto 下按扩展名取配置的标准', () => {
+  resetState();
+  setSetting('cpRunner.standard.cpp', 'cpp20');
+  setSetting('cpRunner.standard.c', 'c17');
+
+  assert.equal(readChoice(fakeDocument(SOURCE, 'cpp'), 'auto'), 'cpp20');
+  assert.equal(readChoice(fakeDocument(path.join(WORK, 'a.c'), 'c'), 'auto'), 'c17');
+  // Python 自动模式固定为 python，不受 C/C++ 标准影响。
+  assert.equal(readChoice(fakeDocument(path.join(WORK, 'a.py'), 'python'), 'auto'), 'python');
+});
+
+test('readChoice 在 auto 且扩展名未知时回退 auto', () => {
+  resetState();
+  assert.equal(readChoice(fakeDocument(path.join(WORK, 'notes.txt'), 'plaintext'), 'auto'), 'auto');
+});
+
+test('readChoice 对非法标准值回退默认标准', () => {
+  resetState();
+  setSetting('cpRunner.standard.cpp', 'cpp99');
+  setSetting('cpRunner.standard.c', 'c99');
+  assert.equal(readChoice(fakeDocument(SOURCE, 'cpp'), 'auto'), 'cpp17');
+  assert.equal(readChoice(fakeDocument(path.join(WORK, 'a.c'), 'c'), 'auto'), 'c11');
+});
+
+test('locateSourcePath 从 C/C++ 编译参数中找出源文件', () => {
+  assert.equal(locateSourcePath(fakePlan()), SOURCE);
+});
+
+test('locateSourcePath 从 Python 解释器参数中找出源文件', () => {
+  const pythonSource = path.join(WORK, 'a.py');
+  const plan = fakePlan({
+    language: 'python',
+    compiler: 'python3',
+    compilerArgs: [],
+    program: 'python3',
+    programArgs: ['-u', pythonSource],
+    needsCompile: false,
+  });
+  assert.equal(locateSourcePath(plan), pythonSource);
+});
+
+test('locateSourcePath 无源文件时返回 undefined', () => {
+  const plan = fakePlan({ compilerArgs: ['-std=c++17', '-o', 'x.exe'], programArgs: [] });
+  assert.equal(locateSourcePath(plan), undefined);
+});
+
+test('isPythonPlan 只对 Python 计划为真', () => {
+  assert.equal(isPythonPlan(fakePlan({ language: 'python', needsCompile: false })), true);
+  assert.equal(isPythonPlan(fakePlan({ language: 'cpp', needsCompile: true })), false);
+  assert.equal(isPythonPlan(fakePlan({ language: 'c', needsCompile: false })), true);
+});
+
+test('getWorkspaceRoot 返回工作区根目录', () => {
+  resetState();
+  state.workspaceFolderPath = WORK;
+  const service = new RunnerService({ extensionPath: WORK }, fakeOutput());
+  assert.equal(service.getWorkspaceRoot(fakeDocument(SOURCE, 'cpp')), WORK);
+});
+
+test('getWorkspaceRoot 在没有工作区时返回 undefined', () => {
+  resetState();
+  const service = new RunnerService({ extensionPath: WORK }, fakeOutput());
+  assert.equal(service.getWorkspaceRoot(fakeDocument(SOURCE, 'cpp')), undefined);
+});
+
+test('getWorkspaceRoot 在 storage.workspaceOnly 为 false 时返回 undefined', () => {
+  resetState();
+  state.workspaceFolderPath = WORK;
+  setSetting('cpRunner.storage.workspaceOnly', false);
+  const service = new RunnerService({ extensionPath: WORK }, fakeOutput());
+  assert.equal(service.getWorkspaceRoot(fakeDocument(SOURCE, 'cpp')), undefined);
+});
+
+test('getWorkspaceRoot 拒绝非 file 协议文档', () => {
+  resetState();
+  state.workspaceFolderPath = WORK;
+  const service = new RunnerService({ extensionPath: WORK }, fakeOutput());
+  const document = {
+    uri: { scheme: 'untitled', fsPath: 'Untitled-1', path: '/Untitled-1' },
+    languageId: 'cpp',
+  } as unknown as vscode.TextDocument;
+  assert.equal(service.getWorkspaceRoot(document), undefined);
+});
+
+test('resolveRunCwd 优先使用工作区根', () => {
+  const workspace = path.join(WORK, 'ws');
+  assert.equal(resolveRunCwd(fakePlan(), workspace), workspace);
+});
+
+test('resolveRunCwd 在工作区根缺失时回退源文件目录', () => {
+  assert.equal(resolveRunCwd(fakePlan(), undefined), path.dirname(SOURCE));
+});
+
+test('resolveRunCwd 忽略空白工作区根', () => {
+  assert.equal(resolveRunCwd(fakePlan(), '   '), path.dirname(SOURCE));
+});
+
+test('resolveRunCwd 无源文件时回退程序目录', () => {
+  const plan = fakePlan({
+    compilerArgs: ['-std=c++17'],
+    program: PROGRAM,
+    programArgs: [],
+  });
+  assert.equal(resolveRunCwd(plan, undefined), BIN_DIR);
+});
+
+test('resolveTerminalShell 识别显式配置的 PowerShell profile 且不覆盖 shellPath', () => {
+  resetState();
+  setSetting('terminal.integrated.defaultProfile.windows', 'PowerShell');
+  const shell = resolveTerminalShell('win32');
+  assert.equal(shell.shellKind, 'powershell');
+  assert.equal(shell.shellPath, undefined);
+});
+
+test('resolveTerminalShell 识别 pwsh / cmd / bash profile', () => {
+  resetState();
+  setSetting('terminal.integrated.defaultProfile.windows', 'PowerShell 7 (pwsh)');
+  assert.equal(resolveTerminalShell('win32').shellKind, 'powershell');
+
+  resetState();
+  setSetting('terminal.integrated.defaultProfile.windows', 'Command Prompt');
+  assert.equal(resolveTerminalShell('win32').shellKind, 'cmd');
+
+  resetState();
+  setSetting('terminal.integrated.defaultProfile.linux', 'bash');
+  assert.equal(resolveTerminalShell('linux').shellKind, 'posix');
+});
+
+test('resolveTerminalShell 在 Windows 未配置 profile 时锁定 cmd.exe', () => {
+  resetState();
+  const shell = resolveTerminalShell('win32');
+  assert.equal(shell.shellKind, 'cmd');
+  // 必须显式指定 shellPath，否则无法保证实际 shell 与 cmd 语法一致。
+  assert.ok(typeof shell.shellPath === 'string' && shell.shellPath.length > 0);
+});
+
+test('resolveTerminalShell 在 Windows 自定义 profile 无法识别时锁定 cmd.exe', () => {
+  resetState();
+  setSetting('terminal.integrated.defaultProfile.windows', 'My Custom Profile');
+  const shell = resolveTerminalShell('win32');
+  assert.equal(shell.shellKind, 'cmd');
+  assert.ok(typeof shell.shellPath === 'string' && shell.shellPath.length > 0);
+});
+
+test('resolveTerminalShell 在非 Windows 未配置时使用 posix 且不覆盖 shellPath', () => {
+  resetState();
+  const shell = resolveTerminalShell('linux');
+  assert.equal(shell.shellKind, 'posix');
+  assert.equal(shell.shellPath, undefined);
+});
