@@ -2,13 +2,14 @@
 
 给算法竞赛选手和机试学生用的 VS Code 扩展：在独立的「竞赛助手」视图里固定一块**标准输入面板**，输入按代码文件独立保存，运行或调试当前文件时自动把这段输入喂给程序的 stdin。不用再手写 `freopen`、不用反复开终端粘贴样例、不用为每道题准备一个 `input.txt`。
 
-发布名 `local-dev.cp-input-runner`，当前版本 `0.2.0`。
+发布名 `local-dev.cp-input-runner`，当前版本 `0.3.0`。
 
 ## 功能
 
 - **按文件绑定的标准输入**：每个源文件一份独立输入，切换编辑器文件时面板自动跟着切换，不会串题；文件重命名或移动后绑定关系随之迁移。
 - **输入自动保存**：在面板里输入的内容自动保存到当前源文件，不需要点保存，切换文件后再回来内容还在。
 - **一键运行**：编译（C/C++）或直接启动（Python），自动把面板内容注入 stdin，默认输出到 VS Code 集成终端。
+- **终端复用**：反复点「运行」始终使用同一个终端标签，每次先清屏再执行，不会堆出一排终端；手动关掉终端后下次运行会自动新建。
 - **语言与标准可选**：自动检测，或手动指定 C++11/17/20/23、C11/17、Python。
 - **断点调试**：复用同一份输入，在源文件行号旁打断点后直接调试。C/C++ 优先用 cpptools，未安装时回退 CodeLLDB；Python 用 debugpy。
 - **工具链路径可配**：`g++`、`gcc`、`python` 都可以填完整路径，适合 Windows 上装了多个 MinGW / 多个 Python 的情况。
@@ -45,7 +46,7 @@ npm run compile
 
 ```bash
 npm run package
-code --install-extension cp-input-runner-0.2.0.vsix
+code --install-extension cp-input-runner-0.3.0.vsix
 ```
 
 ## 使用步骤

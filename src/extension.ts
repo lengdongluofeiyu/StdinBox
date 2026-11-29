@@ -155,6 +155,8 @@ class CpRunnerExtension implements InputViewDelegate {
     this.boundUri = undefined;
     this.operation = undefined;
     this.status = undefined;
+    // 释放运行服务的终端关闭监听器（不会 dispose 用户终端，终端由 VS Code 自行处理）。
+    this.runner.dispose();
   }
 
   // ---------------------------------------------------------------- delegate

@@ -362,6 +362,12 @@ export function terminalTitle(displayName: string, extensionVersion: string): st
 }
 
 export class RunnerService {
+  /** 复用的运行终端；undefined 表示尚未创建或已被用户关闭。 */
+  private runTerminal: vscode.Terminal | undefined;
+
+  /** 终端关闭监听器；在构造函数中创建，{@link dispose} 中释放。 */
+  private readonly terminalCloseListener: vscode.Disposable;
+
   /**
    * @param context 只取 `extensionPath`（外部控制台脚本路径）。
    * @param output 输出面板。
@@ -372,7 +378,25 @@ export class RunnerService {
     private readonly context: Pick<vscode.ExtensionContext, 'extensionPath'>,
     private readonly output: vscode.OutputChannel,
     private readonly extensionVersion: string = ''
-  ) {}
+  ) {
+    // 用户关掉运行终端后必须丢弃引用，否则下次运行会把命令发进已销毁的终端。
+    this.terminalCloseListener = vscode.window.onDidCloseTerminal((closed) => {
+      if (closed === this.runTerminal) {
+        this.runTerminal = undefined;
+      }
+    });
+  }
+
+  /**
+   * 释放运行服务持有的资源。
+   *
+   * 只释放监听器，**不 dispose 运行终端**：终端属于用户的窗口，扩展退出时
+   * 由 VS Code 自行处理；主动 dispose 还可能引入异步销毁的竞态。
+   */
+  public dispose(): void {
+    this.terminalCloseListener.dispose();
+    this.runTerminal = undefined;
+  }
 
   /**
    * 校验文档、解析语言、生成编译计划并把输入写入 stdin 文件。
@@ -491,9 +515,12 @@ export class RunnerService {
   /**
    * 在集成终端（或 Windows 独立控制台）中启动程序。
    *
-   * **每次运行都新建一个全新终端，不复用、不 dispose 任何旧终端**：
-   * `Terminal.dispose()` 是异步的，紧接着创建同名终端时旧终端尚未销毁完毕，
-   * 新终端的创建与 `sendText` 会被丢弃/吞掉，表现为终端一片空白（连命令回显都没有）。
+   * **集成终端跨运行复用同一个终端对象**：反复点运行时不再新建终端标签，而是在
+   * 原终端里先清屏（`cls` / `clear`）再发送新命令，输出始终从干净界面开始。
+   * 复用绝不调用 `Terminal.dispose()`：`dispose()` 是异步的，随后创建同名终端
+   * 会让新终端的 `sendText` 被丢弃/吞掉，表现为终端一片空白（连命令回显都没有）。
+   * 终端被用户关闭时由构造函数注册的 `onDidCloseTerminal` 把引用清空，
+   * 下次运行自然走"首次创建"分支，因此不会向已销毁的终端发命令。
    *
    * 终端分支**直接执行被测程序**，用 shell 原生的输入重定向把 stdin 文件喂进去：
    * `"<program>" < "<stdinPath>"`。不经过 node、Electron、临时脚本或 base64 负载，
@@ -521,6 +548,8 @@ export class RunnerService {
     const terminalName = terminalTitle(displayName, this.extensionVersion);
     const shell = resolveTerminalShell();
     const command = buildRunCommand(plan.program, plan.programArgs, plan.stdinPath, shell.shellKind);
+    // posix 下没有 cls；cmd / PowerShell 都支持 cls（PowerShell 里是 Clear-Host 的别名）。
+    const clearCommand = shell.shellKind === 'posix' ? 'clear' : 'cls';
 
     // 诊断信息只写 OutputChannel，绝不写进终端（否则会污染程序输出）。
     this.output.appendLine(`[运行] 终端名：${terminalName}`);
@@ -531,23 +560,38 @@ export class RunnerService {
     );
     this.output.appendLine(`[运行] 将要发送的命令：${command}`);
 
-    const terminal = vscode.window.createTerminal({
-      name: terminalName,
-      cwd,
-      // shellPath 仅在 resolveTerminalShell 明确给出时传入（Windows 上需要锁定 cmd 时）；
-      // undefined 表示完全沿用用户默认 profile。
-      ...(shell.shellPath === undefined ? {} : { shellPath: shell.shellPath }),
-    });
+    let terminal = this.runTerminal;
+    const reused = terminal !== undefined;
+    if (terminal === undefined) {
+      // 首次运行（或上次的终端已被用户关闭）：创建终端，并记下引用供后续复用。
+      terminal = vscode.window.createTerminal({
+        name: terminalName,
+        cwd,
+        // shellPath 仅在 resolveTerminalShell 明确给出时传入（Windows 上需要锁定 cmd 时）；
+        // undefined 表示完全沿用用户默认 profile。
+        ...(shell.shellPath === undefined ? {} : { shellPath: shell.shellPath }),
+      });
+      this.runTerminal = terminal;
+      this.output.appendLine('[运行] 新建终端（首次运行）');
+    } else {
+      this.output.appendLine('[运行] 复用已有终端');
+    }
+    this.output.appendLine(`[运行] 是否复用：${reused ? '是' : '否'}`);
+    this.output.appendLine(`[运行] 清屏命令：${clearCommand}`);
+
     // 不传 preserveFocus：终端必须真正激活，否则 sendText 可能被延迟/丢弃。
+    // 复用场景同样要 show，否则终端在后台时输出看不到。
     terminal.show();
     // createTerminal → show → sendText 之间不允许插入任何 await。
+    // 先清屏，让本次运行的输出从干净界面开始（复用时不残留上一次的输出）。
+    terminal.sendText(clearCommand, true);
     terminal.sendText(command, true);
     this.output.appendLine('[运行] 已调用 sendText');
     // 校验终端真实标签名：terminal.name 是 VS Code 实际采用的名称。
     // 若这里不是 "CP Runner v<版本> · <文件名>"，说明 shell 进程替换了标签名，
     // 那正是"终端一片空白"的线索；终端总数用于确认是否新建了终端而非复用了旧的。
     this.output.appendLine(
-      `[运行] 终端已创建，name=${terminal.name}，当前终端总数=${vscode.window.terminals.length}`
+      `[运行] 终端就绪，name=${terminal.name}，当前终端总数=${vscode.window.terminals.length}`
     );
     this.output.appendLine('[运行] 程序在终端中独立运行，退出码不会回传到扩展。');
   }

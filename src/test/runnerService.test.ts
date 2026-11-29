@@ -22,14 +22,59 @@ interface LoaderModule {
   _load(request: string, parent: unknown, isMain: boolean): unknown;
 }
 
+/** 终端替身：记录 show / sendText / dispose 调用，用于验证复用行为。 */
+interface FakeTerminal {
+  name: string;
+  /** 收到的 sendText 文本（按调用顺序）。 */
+  sent: string[];
+  /** show 调用次数。 */
+  shown: number;
+  /** 是否被 dispose 过；复用实现绝不允许对已有终端 dispose。 */
+  disposed: boolean;
+  show(): void;
+  sendText(text: string, addNewLine?: boolean): void;
+  dispose(): void;
+}
+
 /** 可变的配置与工作区状态，供替身读取。 */
 const state: {
   settings: Map<string, unknown>;
   workspaceFolderPath: string | undefined;
+  terminals: FakeTerminal[];
+  closeListeners: Array<(terminal: FakeTerminal) => void>;
 } = {
   settings: new Map<string, unknown>(),
   workspaceFolderPath: undefined,
+  terminals: [],
+  closeListeners: [],
 };
+
+function createFakeTerminal(name: string): FakeTerminal {
+  return {
+    name,
+    sent: [],
+    shown: 0,
+    disposed: false,
+    show() {
+      this.shown += 1;
+    },
+    sendText(text: string) {
+      this.sent.push(text);
+    },
+    dispose() {
+      this.disposed = true;
+    },
+  };
+}
+
+/** 模拟用户关闭终端：标记销毁并触发所有 onDidCloseTerminal 监听器。 */
+function closeFakeTerminal(terminal: FakeTerminal): void {
+  terminal.disposed = true;
+  state.terminals = state.terminals.filter((item) => item !== terminal);
+  for (const listener of [...state.closeListeners]) {
+    listener(terminal);
+  }
+}
 
 /** 工作目录：测试里所有路径都挂在这个绝对路径下。 */
 const WORK = path.join(process.cwd(), 'work');
@@ -41,6 +86,8 @@ function setSetting(key: string, value: unknown): void {
 function resetState(): void {
   state.settings.clear();
   state.workspaceFolderPath = undefined;
+  state.terminals = [];
+  state.closeListeners = [];
 }
 
 const vscodeStub = {
@@ -59,6 +106,24 @@ const vscodeStub = {
         return undefined;
       }
       return { uri: { scheme: 'file', fsPath: folderPath, path: folderPath } };
+    },
+  },
+  window: {
+    get terminals(): FakeTerminal[] {
+      return state.terminals;
+    },
+    createTerminal(options: { name?: string }): FakeTerminal {
+      const terminal = createFakeTerminal(options.name ?? 'terminal');
+      state.terminals.push(terminal);
+      return terminal;
+    },
+    onDidCloseTerminal(listener: (terminal: FakeTerminal) => void): { dispose(): void } {
+      state.closeListeners.push(listener);
+      return {
+        dispose() {
+          state.closeListeners = state.closeListeners.filter((item) => item !== listener);
+        },
+      };
     },
   },
 };
@@ -354,4 +419,94 @@ test('terminalTitle 在版本号缺失时退化为原格式，绝不出现 vunde
   const title = terminalTitle('a.cpp', undefined as unknown as string);
   assert.equal(title, 'CP Runner · a.cpp');
   assert.ok(!title.includes('undefined'));
+});
+
+// ------------------------------------------------------------------ 终端复用
+
+/** 当前平台下 launch 应使用的清屏命令（与实现保持一致）。 */
+function expectedClearCommand(): string {
+  return resolveTerminalShell().shellKind === 'posix' ? 'clear' : 'cls';
+}
+
+/** 新建一个不带版本号的服务，避免断言依赖具体版本号。 */
+function newService(): InstanceType<typeof RunnerService> {
+  return new RunnerService({ extensionPath: WORK }, fakeOutput(), '');
+}
+
+/** 取出唯一的替身终端；数量不为 1 时直接断言失败。 */
+function onlyTerminal(): FakeTerminal {
+  assert.equal(state.terminals.length, 1);
+  const terminal = state.terminals[0];
+  assert.ok(terminal !== undefined);
+  return terminal;
+}
+
+test('launch 首次运行创建终端，先清屏再发送运行命令', async () => {
+  resetState();
+  const service = newService();
+  await service.launch(fakePlan(), undefined);
+
+  const terminal = onlyTerminal();
+  assert.equal(terminal.sent.length, 2);
+  assert.equal(terminal.sent[0], expectedClearCommand());
+  assert.ok((terminal.sent[1] ?? '').includes(PROGRAM));
+  // 每次运行都必须把终端带到前台。
+  assert.equal(terminal.shown, 1);
+  service.dispose();
+});
+
+test('launch 第二次运行复用同一终端：不新建、不 dispose、仍先清屏', async () => {
+  resetState();
+  const service = newService();
+  await service.launch(fakePlan(), undefined);
+  const first = onlyTerminal();
+  const firstCommand = first.sent[1];
+  assert.ok(firstCommand !== undefined);
+
+  await service.launch(fakePlan(), undefined);
+
+  // 关键断言：终端总数不增加，说明复用了同一个终端标签。
+  const reused = onlyTerminal();
+  assert.equal(reused, first);
+  assert.equal(first.disposed, false);
+  assert.equal(first.shown, 2);
+  // 每次运行都先清屏，再发同一条运行命令。
+  assert.deepEqual(first.sent, [expectedClearCommand(), firstCommand, expectedClearCommand(), firstCommand]);
+  service.dispose();
+});
+
+test('launch 在终端被用户关闭后重新创建终端', async () => {
+  resetState();
+  const service = newService();
+  await service.launch(fakePlan(), undefined);
+  const first = onlyTerminal();
+
+  closeFakeTerminal(first);
+  await service.launch(fakePlan(), undefined);
+
+  const second = onlyTerminal();
+  assert.notEqual(second, first);
+  assert.equal(second.disposed, false);
+  assert.equal(second.sent.length, 2);
+  service.dispose();
+});
+
+test('dispose 释放终端关闭监听器', async () => {
+  resetState();
+  const service = newService();
+  assert.equal(state.closeListeners.length, 1);
+
+  service.dispose();
+  assert.equal(state.closeListeners.length, 0);
+});
+
+test('dispose 之后再 launch 仍可创建新终端（引用已清空）', async () => {
+  resetState();
+  const service = newService();
+  await service.launch(fakePlan(), undefined);
+  service.dispose();
+
+  await service.launch(fakePlan(), undefined);
+  assert.equal(state.terminals.length, 2);
+  service.dispose();
 });
