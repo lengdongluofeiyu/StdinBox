@@ -349,10 +349,29 @@ export function resolveTerminalShell(platform: NodeJS.Platform = process.platfor
   return { shellKind: 'posix', shellPath: undefined, reason: 'posix 默认 shell' };
 }
 
+/**
+ * 集成终端标题。
+ *
+ * 带版本号是为了让用户一眼确认实际安装的是哪一版扩展（同名同版本的 VSIX
+ * 不会被 `code --install-extension` 覆盖，装错版本是常见故障）；
+ * 版本号取不到时退化为 `CP Runner · <文件名>`，绝不出现 `vundefined`。
+ */
+export function terminalTitle(displayName: string, extensionVersion: string): string {
+  const version = typeof extensionVersion === 'string' ? extensionVersion.trim() : '';
+  return version.length > 0 ? `CP Runner v${version} · ${displayName}` : `CP Runner · ${displayName}`;
+}
+
 export class RunnerService {
+  /**
+   * @param context 只取 `extensionPath`（外部控制台脚本路径）。
+   * @param output 输出面板。
+   * @param extensionVersion 扩展版本号，由 `context.extension.packageJSON.version` 传入；
+   *   仅用于把版本写进终端标题（便于用户确认实际安装的是哪一版）。取不到时为空串。
+   */
   public constructor(
     private readonly context: Pick<vscode.ExtensionContext, 'extensionPath'>,
-    private readonly output: vscode.OutputChannel
+    private readonly output: vscode.OutputChannel,
+    private readonly extensionVersion: string = ''
   ) {}
 
   /**
@@ -499,7 +518,7 @@ export class RunnerService {
       return;
     }
 
-    const terminalName = `CP Runner · ${displayName}`;
+    const terminalName = terminalTitle(displayName, this.extensionVersion);
     const shell = resolveTerminalShell();
     const command = buildRunCommand(plan.program, plan.programArgs, plan.stdinPath, shell.shellKind);
 
@@ -524,6 +543,12 @@ export class RunnerService {
     // createTerminal → show → sendText 之间不允许插入任何 await。
     terminal.sendText(command, true);
     this.output.appendLine('[运行] 已调用 sendText');
+    // 校验终端真实标签名：terminal.name 是 VS Code 实际采用的名称。
+    // 若这里不是 "CP Runner v<版本> · <文件名>"，说明 shell 进程替换了标签名，
+    // 那正是"终端一片空白"的线索；终端总数用于确认是否新建了终端而非复用了旧的。
+    this.output.appendLine(
+      `[运行] 终端已创建，name=${terminal.name}，当前终端总数=${vscode.window.terminals.length}`
+    );
     this.output.appendLine('[运行] 程序在终端中独立运行，退出码不会回传到扩展。');
   }
 

@@ -2,7 +2,22 @@
 
 本文件的格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
-## [Unreleased]
+## [0.2.0] - 2026-11-29
+
+修复"运行后只看到一个空白终端"的问题，并让终端标题直接暴露版本号，便于确认实际装的是哪一版。
+
+### 修复
+
+- 终端复用竞态：`Terminal.dispose()` 是异步的，旧实现"先销毁同名终端再新建"会让新建终端的 `sendText` 被丢弃，表现为终端一片空白（连命令回显都没有）。现在**每次运行都新建独立终端，不复用、不 dispose 任何旧终端**。
+- Windows 上强制用 `cmd.exe`（`ComSpec`）创建终端并发送 cmd 语法的命令：PowerShell 不支持 `<` 输入重定向，沿用用户默认 profile 会导致命令无法执行。终端里直接执行被测程序并用 shell 原生 `<` 重定向喂 stdin，不再经过 node / Electron / 临时脚本中间层。
+- 终端标题带版本号：`CP Runner v0.2.0 · <文件名>`，一眼就能确认安装的是新版；取不到版本时退化为 `CP Runner · <文件名>`。
+- 诊断日志：`launch()` 在 `sendText` 之后输出终端实际标签名与当前终端总数，用于定位"命令是否真的发到终端"。
+
+### 升级提示
+
+`code --install-extension` 在版本号相同时**不会覆盖**已安装版本。请先安装 `cp-input-runner-0.2.0.vsix`（版本号已提升），再重载窗口。
+
+## [0.1.0]
 
 首个版本（`0.1.0`）的内容，尚未正式发布，发布日期待定。
 
@@ -34,7 +49,3 @@
 - 调试依赖本机工具链（`gdb` / `lldb` / 可用的 Python 解释器）与已安装的调试扩展，扩展不会自动安装编译器或调试器。
 - `cpRunner.debug.console` 为 `internalConsole` 时，cpptools 的自动 stdin 重定向能力可能受限，需要交互式输入时建议使用 `integratedTerminal`。
 - 中文输出编码取决于本机工具链与终端代码页，不做转码保证。
-
-## [0.1.0]
-
-尚未正式发布，发布日期待定；上面 `Unreleased` 的内容将在发布时归入本版本。

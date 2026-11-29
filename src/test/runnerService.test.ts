@@ -86,6 +86,7 @@ const {
   readCompilerSettings,
   resolveRunCwd,
   resolveTerminalShell,
+  terminalTitle,
 } = runnerService;
 
 function fakeDocument(fsPath: string, languageId: string): vscode.TextDocument {
@@ -228,13 +229,13 @@ test('isPythonPlan 只对 Python 计划为真', () => {
 test('getWorkspaceRoot 返回工作区根目录', () => {
   resetState();
   state.workspaceFolderPath = WORK;
-  const service = new RunnerService({ extensionPath: WORK }, fakeOutput());
+  const service = new RunnerService({ extensionPath: WORK }, fakeOutput(), '0.2.0');
   assert.equal(service.getWorkspaceRoot(fakeDocument(SOURCE, 'cpp')), WORK);
 });
 
 test('getWorkspaceRoot 在没有工作区时返回 undefined', () => {
   resetState();
-  const service = new RunnerService({ extensionPath: WORK }, fakeOutput());
+  const service = new RunnerService({ extensionPath: WORK }, fakeOutput(), '0.2.0');
   assert.equal(service.getWorkspaceRoot(fakeDocument(SOURCE, 'cpp')), undefined);
 });
 
@@ -242,14 +243,14 @@ test('getWorkspaceRoot 在 storage.workspaceOnly 为 false 时返回 undefined',
   resetState();
   state.workspaceFolderPath = WORK;
   setSetting('cpRunner.storage.workspaceOnly', false);
-  const service = new RunnerService({ extensionPath: WORK }, fakeOutput());
+  const service = new RunnerService({ extensionPath: WORK }, fakeOutput(), '0.2.0');
   assert.equal(service.getWorkspaceRoot(fakeDocument(SOURCE, 'cpp')), undefined);
 });
 
 test('getWorkspaceRoot 拒绝非 file 协议文档', () => {
   resetState();
   state.workspaceFolderPath = WORK;
-  const service = new RunnerService({ extensionPath: WORK }, fakeOutput());
+  const service = new RunnerService({ extensionPath: WORK }, fakeOutput(), '0.2.0');
   const document = {
     uri: { scheme: 'untitled', fsPath: 'Untitled-1', path: '/Untitled-1' },
     languageId: 'cpp',
@@ -338,4 +339,19 @@ test('resolveTerminalShell 在非 Windows 未配置时使用 posix 且不覆盖 
   const shell = resolveTerminalShell('linux');
   assert.equal(shell.shellKind, 'posix');
   assert.equal(shell.shellPath, undefined);
+});
+
+test('terminalTitle 在拿到版本号时把版本写进终端名', () => {
+  assert.equal(terminalTitle('a.cpp', '0.2.0'), 'CP Runner v0.2.0 · a.cpp');
+  // 首尾空白不参与拼接。
+  assert.equal(terminalTitle('a.py', ' 0.2.0 '), 'CP Runner v0.2.0 · a.py');
+});
+
+test('terminalTitle 在版本号缺失时退化为原格式，绝不出现 vundefined', () => {
+  for (const version of ['', '   ']) {
+    assert.equal(terminalTitle('a.cpp', version), 'CP Runner · a.cpp');
+  }
+  const title = terminalTitle('a.cpp', undefined as unknown as string);
+  assert.equal(title, 'CP Runner · a.cpp');
+  assert.ok(!title.includes('undefined'));
 });

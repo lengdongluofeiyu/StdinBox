@@ -104,7 +104,11 @@ class CpRunnerExtension implements InputViewDelegate {
   public constructor(private readonly context: vscode.ExtensionContext) {
     this.store = new FileStateStore(context.workspaceState);
     this.output = vscode.window.createOutputChannel(OUTPUT_CHANNEL_NAME);
-    this.runner = new RunnerService(context, this.output);
+    this.runner = new RunnerService(
+      context,
+      this.output,
+      String(context.extension.packageJSON.version ?? '')
+    );
     this.debugService = new DebugService(this.output);
     this.provider = new InputViewProvider(this);
     // getState 可能早于首个 onDidChangeActiveTextEditor 到达，构造时先同步一次绑定。
