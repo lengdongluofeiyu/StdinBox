@@ -279,26 +279,42 @@ test('resolveRunCwd 无源文件时回退程序目录', () => {
   assert.equal(resolveRunCwd(plan, undefined), BIN_DIR);
 });
 
-test('resolveTerminalShell 识别显式配置的 PowerShell profile 且不覆盖 shellPath', () => {
+test('resolveTerminalShell 在 Windows 上无视 PowerShell profile，强制 cmd + ComSpec', () => {
   resetState();
   setSetting('terminal.integrated.defaultProfile.windows', 'PowerShell');
   const shell = resolveTerminalShell('win32');
-  assert.equal(shell.shellKind, 'powershell');
-  assert.equal(shell.shellPath, undefined);
+  // Windows 上命令恒为 cmd 语法（`<` 重定向），因此必须锁定 cmd.exe，
+  // 绝不能沿用 PowerShell profile 去解释 cmd 命令。
+  assert.equal(shell.shellKind, 'cmd');
+  assert.ok(typeof shell.shellPath === 'string' && shell.shellPath.length > 0);
 });
 
-test('resolveTerminalShell 识别 pwsh / cmd / bash profile', () => {
+test('resolveTerminalShell 在 Windows 上无视 pwsh / bash profile，一律 cmd', () => {
   resetState();
   setSetting('terminal.integrated.defaultProfile.windows', 'PowerShell 7 (pwsh)');
-  assert.equal(resolveTerminalShell('win32').shellKind, 'powershell');
-
-  resetState();
-  setSetting('terminal.integrated.defaultProfile.windows', 'Command Prompt');
   assert.equal(resolveTerminalShell('win32').shellKind, 'cmd');
 
   resetState();
+  setSetting('terminal.integrated.defaultProfile.windows', 'Git Bash');
+  const shell = resolveTerminalShell('win32');
+  assert.equal(shell.shellKind, 'cmd');
+  assert.ok(typeof shell.shellPath === 'string' && shell.shellPath.length > 0);
+});
+
+test('resolveTerminalShell 在 Windows 识别 cmd profile 时同样锁定 cmd.exe', () => {
+  resetState();
+  setSetting('terminal.integrated.defaultProfile.windows', 'Command Prompt');
+  const shell = resolveTerminalShell('win32');
+  assert.equal(shell.shellKind, 'cmd');
+  assert.ok(typeof shell.shellPath === 'string' && shell.shellPath.length > 0);
+});
+
+test('resolveTerminalShell 在非 Windows 识别 bash profile 时按 posix 且不覆盖 shellPath', () => {
+  resetState();
   setSetting('terminal.integrated.defaultProfile.linux', 'bash');
-  assert.equal(resolveTerminalShell('linux').shellKind, 'posix');
+  const shell = resolveTerminalShell('linux');
+  assert.equal(shell.shellKind, 'posix');
+  assert.equal(shell.shellPath, undefined);
 });
 
 test('resolveTerminalShell 在 Windows 未配置 profile 时锁定 cmd.exe', () => {

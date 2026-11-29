@@ -267,7 +267,7 @@ export function buildRunCommand(
 /**
  * 集成终端 shell 推断结果。
  *
- * `shellPath` 只在"必须锁定实际 shell"时给出（Windows 未配置/无法识别 profile），
+ * `shellPath` 只在"必须锁定实际 shell"时给出（Windows 上总是给出 cmd.exe），
  * 此时 VS Code 会用这个可执行文件创建终端，命令语法与实际 shell 一定一致。
  */
 export interface TerminalShell {
@@ -318,20 +318,26 @@ function readTerminalDefaultProfile(platform: NodeJS.Platform): string {
 /**
  * 决定终端 shell 家族，并保证"命令语法 == 实际 shell"。
  *
- * 策略（宁可不猜，也不往未知 shell 里发错语法的命令）：
- * 1. 用户显式配置了可识别的 `terminal.integrated.defaultProfile.<平台>`：
- *    用对应语法，且**不覆盖** shellPath，完全尊重用户 profile（含其 shellArgs）。
- * 2. Windows 上未配置或名字无法识别：显式用 `ComSpec`（缺省 `cmd.exe`）创建终端，
- *    语法固定为 cmd。VS Code 新版默认 profile 可能是 cmd 也可能是 PowerShell，
- *    只有锁定 shellPath 才能保证 `set "VAR=1" && ...` 一定被正确解释。
- * 3. Linux/macOS 未配置或名字无法识别：按 posix 语法，沿用用户默认 shell
- *    （这些平台默认 profile 基本都是 posix 家族）。
- *
- * 已知局限：Windows 上自定义 profile（名字里没有 pwsh/powershell/cmd 等关键字，
- * 底层却是 PowerShell）会被当成 cmd 处理——此时我们强制使用 cmd.exe，命令仍然正确，
- * 只是没有复用用户的自定义 profile。
+ * 策略：
+ * 1. **Windows：永远走 cmd**。无论用户默认 profile 是什么（含 PowerShell / pwsh），
+ *    都显式用 `ComSpec`（缺省 `cmd.exe`）创建终端，`shellKind` 固定为 `cmd`。
+ *    理由：我们发送的命令天然是 cmd 语法（`"exe" < "stdin"`），而 PowerShell 不支持
+ *    `<` 输入重定向、单引号里再嵌引号还有一堆边界；强制用 cmd 执行最可靠。
+ * 2. Linux/macOS：按 posix 语法；能识别 profile 就沿用用户默认 shell，
+ *    无法识别也按 posix 处理（这些平台默认 profile 基本都是 posix 家族）。
  */
 export function resolveTerminalShell(platform: NodeJS.Platform = process.platform): TerminalShell {
+  if (platform === 'win32') {
+    const comSpec = process.env['ComSpec'] ?? process.env['COMSPEC'] ?? 'cmd.exe';
+    const shellPath = comSpec.trim().length > 0 ? comSpec : 'cmd.exe';
+    const profile = readTerminalDefaultProfile(platform);
+    const reason =
+      profile.length > 0
+        ? `Windows 强制使用 cmd（忽略默认 profile “${profile}”），命令为 cmd 语法`
+        : 'Windows 强制使用 cmd，命令为 cmd 语法';
+    return { shellKind: 'cmd', shellPath, reason };
+  }
+
   const profile = readTerminalDefaultProfile(platform);
   if (profile.length > 0) {
     const kind = shellKindFromName(profile);
@@ -340,32 +346,14 @@ export function resolveTerminalShell(platform: NodeJS.Platform = process.platfor
     }
   }
 
-  if (platform === 'win32') {
-    const comSpec = process.env['ComSpec'] ?? process.env['COMSPEC'] ?? 'cmd.exe';
-    const shellPath = comSpec.trim().length > 0 ? comSpec : 'cmd.exe';
-    const reason =
-      profile.length > 0
-        ? `无法识别默认终端 profile “${profile}”，改用 ${shellPath}`
-        : `未配置默认终端 profile，改用 ${shellPath}`;
-    return { shellKind: 'cmd', shellPath, reason };
-  }
-
   return { shellKind: 'posix', shellPath: undefined, reason: 'posix 默认 shell' };
 }
 
 export class RunnerService {
-  /** 复用的运行终端：同一扩展会话内所有运行都在这一个终端里，避免标签堆积。 */
-  private runTerminal: vscode.Terminal | undefined;
-
   public constructor(
     private readonly context: Pick<vscode.ExtensionContext, 'extensionPath'>,
     private readonly output: vscode.OutputChannel
   ) {}
-
-  /** 释放缓存的终端引用（终端已被用户关闭时不要继续复用）。 */
-  public dispose(): void {
-    this.runTerminal = undefined;
-  }
 
   /**
    * 校验文档、解析语言、生成编译计划并把输入写入 stdin 文件。
@@ -484,10 +472,14 @@ export class RunnerService {
   /**
    * 在集成终端（或 Windows 独立控制台）中启动程序。
    *
+   * **每次运行都新建一个全新终端，不复用、不 dispose 任何旧终端**：
+   * `Terminal.dispose()` 是异步的，紧接着创建同名终端时旧终端尚未销毁完毕，
+   * 新终端的创建与 `sendText` 会被丢弃/吞掉，表现为终端一片空白（连命令回显都没有）。
+   *
    * 终端分支**直接执行被测程序**，用 shell 原生的输入重定向把 stdin 文件喂进去：
    * `"<program>" < "<stdinPath>"`。不经过 node、Electron、临时脚本或 base64 负载，
    * 因此程序的 stdout/stderr 就是终端输出本身，不存在中间层吞掉输出的可能。
-   * PowerShell 不支持 `<`，由 {@link buildRunCommand} 委托给 `cmd /c`。
+   * Windows 上命令固定为 cmd 语法（`<` 重定向），因此 shell 也固定为 cmd。
    */
   public async launch(plan: CompilePlan, workspaceRoot: string | undefined): Promise<void> {
     const cwd = resolveRunCwd(plan, workspaceRoot);
@@ -511,31 +503,27 @@ export class RunnerService {
     const shell = resolveTerminalShell();
     const command = buildRunCommand(plan.program, plan.programArgs, plan.stdinPath, shell.shellKind);
 
-    // 清理同名遗留终端（例如上一个会话留下的），避免用户看到多个同名标签。
-    for (const existing of vscode.window.terminals) {
-      if (existing.name === terminalName) {
-        existing.dispose();
-      }
-    }
+    // 诊断信息只写 OutputChannel，绝不写进终端（否则会污染程序输出）。
+    this.output.appendLine(`[运行] 终端名：${terminalName}`);
+    this.output.appendLine(`[运行] cwd：${cwd}`);
+    this.output.appendLine(`[运行] shellKind：${shell.shellKind}（${shell.reason}）`);
+    this.output.appendLine(
+      `[运行] shellPath：${shell.shellPath === undefined ? '沿用默认 profile' : shell.shellPath}`
+    );
+    this.output.appendLine(`[运行] 将要发送的命令：${command}`);
 
-    // 复用同一个终端：已有一个仍然存活的就 dispose 掉重建（VS Code 的 Terminal
-    // 一旦启动进程就无法再换命令重跑，所以"清屏重跑"要靠重建终端实现）。
-    // 这样同一时刻最多只留一个 CP Runner 终端，不会随运行次数堆积标签。
-    this.runTerminal?.dispose();
     const terminal = vscode.window.createTerminal({
       name: terminalName,
       cwd,
-      // shellPath 仅在 resolveTerminalShell 无法识别用户 profile 时给出（Windows 上是
-      // cmd.exe），此时命令语法固定为 cmd，两者必然一致；否则沿用用户默认 profile。
+      // shellPath 仅在 resolveTerminalShell 明确给出时传入（Windows 上需要锁定 cmd 时）；
+      // undefined 表示完全沿用用户默认 profile。
       ...(shell.shellPath === undefined ? {} : { shellPath: shell.shellPath }),
     });
-    this.runTerminal = terminal;
-    terminal.show(true);
-    // true = 发送后回车执行；命令行只含程序名与重定向，回显很短，不遮挡程序输出。
+    // 不传 preserveFocus：终端必须真正激活，否则 sendText 可能被延迟/丢弃。
+    terminal.show();
+    // createTerminal → show → sendText 之间不允许插入任何 await。
     terminal.sendText(command, true);
-
-    this.output.appendLine(`[运行] 已在终端“${terminalName}”中启动 ${displayName}（工作目录 ${cwd}）。`);
-    this.output.appendLine(`[运行] shell=${shell.shellKind}（${shell.reason}），命令：${command}`);
+    this.output.appendLine('[运行] 已调用 sendText');
     this.output.appendLine('[运行] 程序在终端中独立运行，退出码不会回传到扩展。');
   }
 
