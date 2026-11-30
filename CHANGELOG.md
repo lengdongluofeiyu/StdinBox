@@ -2,6 +2,24 @@
 
 本文件的格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.4.1] - 2026-11-30
+
+修复 Windows 集成终端里的中文乱码：编译错误与程序输出不再变成 `锟斤拷`。
+
+### 修复
+
+- `showCompileErrorInTerminal`：在 Windows（cmd）上先用 `chcp 65001 >nul` 把终端切到 UTF-8 代码页，再 `type` 输出 UTF-8 编码的 `compile-error.txt`，中文路径与诊断信息不再乱码；`>nul` 吞掉代码页提示行，保持界面干净。posix 分支不变。错误文件仍以 UTF-8 写入。
+- `launch`：Windows 上首次创建终端时先发送一次 `chcp 65001 >nul`，让程序自身输出（如 `cout << "中文"`）按 UTF-8 显示；复用终端时不重复发送。
+- 新增纯函数 `shouldUseUtf8Console(platform, settingEnabled)` 及单元测试，覆盖 win32/linux/darwin 与设置开关的组合。
+
+### 新增
+
+- 新设置 `cpRunner.run.utf8Console`（boolean，默认 `true`，scope `window`）：在 Windows 集成终端中先切换到 UTF-8 代码页；若源码是 GBK 编码导致乱码，可关闭此项。`chcp` 只在当前终端会话生效，不改系统设置。
+
+### 升级提示
+
+`code --install-extension` 在版本号相同时**不会覆盖**已安装版本。请先安装 `cp-input-runner-0.4.1.vsix`（版本号已提升），再重载窗口。
+
 ## [0.4.0] - 2026-11-30
 
 编译错误不再藏在输出面板里：失败时直接显示在集成终端，并同时写入「问题」面板，点击即可跳到对应源码行。

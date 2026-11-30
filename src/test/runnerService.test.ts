@@ -178,6 +178,7 @@ const {
   readCompilerSettings,
   resolveRunCwd,
   resolveTerminalShell,
+  shouldUseUtf8Console,
   terminalTitle,
 } = runnerService;
 
@@ -448,11 +449,34 @@ test('terminalTitle 在版本号缺失时退化为原格式，绝不出现 vunde
   assert.ok(!title.includes('undefined'));
 });
 
+// ------------------------------------------------------------------ UTF-8 代码页判定
+
+test('shouldUseUtf8Console：win32 + true → true', () => {
+  assert.equal(shouldUseUtf8Console('win32', true), true);
+});
+
+test('shouldUseUtf8Console：win32 + false → false', () => {
+  assert.equal(shouldUseUtf8Console('win32', false), false);
+});
+
+test('shouldUseUtf8Console：linux + true → false', () => {
+  assert.equal(shouldUseUtf8Console('linux', true), false);
+});
+
+test('shouldUseUtf8Console：darwin + true → false', () => {
+  assert.equal(shouldUseUtf8Console('darwin', true), false);
+});
+
 // ------------------------------------------------------------------ 终端复用
 
 /** 当前平台下 launch 应使用的清屏命令（与实现保持一致）。 */
 function expectedClearCommand(): string {
   return resolveTerminalShell().shellKind === 'posix' ? 'clear' : 'cls';
+}
+
+/** 当前平台、默认设置下首次创建终端时清屏前是否多一条 chcp。 */
+function expectedUtf8Prefix(): string[] {
+  return shouldUseUtf8Console(process.platform, true) ? ['chcp 65001 >nul'] : [];
 }
 
 /** 新建一个不带版本号的服务，避免断言依赖具体版本号。 */
@@ -474,9 +498,11 @@ test('launch 首次运行创建终端，先清屏再发送运行命令', async (
   await service.launch(fakePlan(), undefined);
 
   const terminal = onlyTerminal();
-  assert.equal(terminal.sent.length, 2);
-  assert.equal(terminal.sent[0], expectedClearCommand());
-  assert.ok((terminal.sent[1] ?? '').includes(PROGRAM));
+  const prefix = expectedUtf8Prefix();
+  assert.equal(terminal.sent.length, 2 + prefix.length);
+  assert.deepEqual(terminal.sent.slice(0, prefix.length), prefix);
+  assert.equal(terminal.sent[prefix.length], expectedClearCommand());
+  assert.ok((terminal.sent[prefix.length + 1] ?? '').includes(PROGRAM));
   // 每次运行都必须把终端带到前台。
   assert.equal(terminal.shown, 1);
   service.dispose();
@@ -487,7 +513,8 @@ test('launch 第二次运行复用同一终端：不新建、不 dispose、仍�
   const service = newService();
   await service.launch(fakePlan(), undefined);
   const first = onlyTerminal();
-  const firstCommand = first.sent[1];
+  const prefix = expectedUtf8Prefix();
+  const firstCommand = first.sent[prefix.length + 1];
   assert.ok(firstCommand !== undefined);
 
   await service.launch(fakePlan(), undefined);
@@ -497,8 +524,10 @@ test('launch 第二次运行复用同一终端：不新建、不 dispose、仍�
   assert.equal(reused, first);
   assert.equal(first.disposed, false);
   assert.equal(first.shown, 2);
-  // 每次运行都先清屏，再发同一条运行命令。
-  assert.deepEqual(first.sent, [expectedClearCommand(), firstCommand, expectedClearCommand(), firstCommand]);
+  // 每次运行都先清屏，再发同一条运行命令；chcp 只在首次创建时发送一次。
+  assert.deepEqual(first.sent, [
+    ...prefix, expectedClearCommand(), firstCommand, expectedClearCommand(), firstCommand,
+  ]);
   service.dispose();
 });
 
@@ -514,7 +543,52 @@ test('launch 在终端被用户关闭后重新创建终端', async () => {
   const second = onlyTerminal();
   assert.notEqual(second, first);
   assert.equal(second.disposed, false);
-  assert.equal(second.sent.length, 2);
+  assert.equal(second.sent.length, 2 + expectedUtf8Prefix().length);
+  service.dispose();
+});
+
+test('launch 在 Windows 上 utf8Console=true 时首次创建先发 chcp 65001 >nul', async () => {
+  if (process.platform !== 'win32') {
+    return;
+  }
+  resetState();
+  setSetting('cpRunner.run.utf8Console', true);
+  const service = newService();
+  await service.launch(fakePlan(), undefined);
+
+  const terminal = onlyTerminal();
+  assert.equal(terminal.sent[0], 'chcp 65001 >nul');
+  assert.equal(terminal.sent[1], 'cls');
+  service.dispose();
+});
+
+test('launch 在 Windows 上 utf8Console=false 时不发 chcp', async () => {
+  if (process.platform !== 'win32') {
+    return;
+  }
+  resetState();
+  setSetting('cpRunner.run.utf8Console', false);
+  const service = newService();
+  await service.launch(fakePlan(), undefined);
+
+  const terminal = onlyTerminal();
+  assert.equal(terminal.sent[0], 'cls');
+  assert.ok(!terminal.sent.includes('chcp 65001 >nul'));
+  service.dispose();
+});
+
+test('launch 在 Windows 上复用终端时不重复发送 chcp', async () => {
+  if (process.platform !== 'win32') {
+    return;
+  }
+  resetState();
+  setSetting('cpRunner.run.utf8Console', true);
+  const service = newService();
+  await service.launch(fakePlan(), undefined);
+  await service.launch(fakePlan(), undefined);
+
+  const terminal = onlyTerminal();
+  assert.equal(terminal.sent.filter((text) => text === 'chcp 65001 >nul').length, 1);
   service.dispose();
 });
 

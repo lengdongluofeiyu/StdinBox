@@ -416,6 +416,17 @@ export function resolveTerminalShell(platform: NodeJS.Platform = process.platfor
 }
 
 /**
+ * 是否需要在 Windows 集成终端里先切到 UTF-8 代码页（`chcp 65001 >nul`）。
+ *
+ * 只在 Windows（win32）且设置 `cpRunner.run.utf8Console` 为真时返回 true。
+ * 抽成纯函数，便于在纯 Node（`node --test`）下验证平台与设置的组合，
+ * 不涉及 VS Code API，也不读取真实环境。
+ */
+export function shouldUseUtf8Console(platform: NodeJS.Platform, settingEnabled: boolean): boolean {
+  return platform === 'win32' && settingEnabled;
+}
+
+/**
  * 集成终端标题。
  *
  * 带版本号是为了让用户一眼确认实际安装的是哪一版扩展（同名同版本的 VSIX
@@ -628,8 +639,18 @@ export class RunnerService {
       ? `"${errorFile.replace(/[\\"$`]/g, (match) => `\\${match}`)}"`
       : `"${errorFile.replace(/"/g, '""')}"`;
     const readCommand = shell.shellKind === 'posix' ? `cat ${quotedPath}` : `type ${quotedPath}`;
-    terminal.sendText(clearCommand, true);
-    terminal.sendText(readCommand, true);
+    if (shell.shellKind === 'posix') {
+      terminal.sendText(clearCommand, true);
+      terminal.sendText(readCommand, true);
+    } else {
+      // cmd 默认代码页是 936(GBK)，type 会把 UTF-8 文件按 GBK 解码导致中文乱码。
+      // 先切到 65001(UTF-8) 再输出，中文才正确；>nul 吞掉提示行，保持界面干净。
+      if (this.useUtf8Console()) {
+        terminal.sendText('chcp 65001 >nul', true);
+      }
+      terminal.sendText(clearCommand, true);
+      terminal.sendText(readCommand, true);
+    }
     terminal.sendText(shell.shellKind === 'posix' ? 'echo ""' : 'echo.', true);
     terminal.sendText(
       shell.shellKind === 'posix'
@@ -711,6 +732,7 @@ export class RunnerService {
 
     let terminal = this.runTerminal;
     const reused = terminal !== undefined;
+    const firstCreation = !reused;
     if (terminal === undefined) {
       // 首次运行（或上次的终端已被用户关闭）：创建终端，并记下引用供后续复用。
       terminal = vscode.window.createTerminal({
@@ -732,6 +754,11 @@ export class RunnerService {
     // 复用场景同样要 show，否则终端在后台时输出看不到。
     terminal.show();
     // createTerminal → show → sendText 之间不允许插入任何 await。
+    // Windows 上首次创建终端后先切到 UTF-8 代码页，让程序输出（如 cout << "中文"）正确显示。
+    // chcp 只在当前终端会话生效，不改系统设置；复用终端时不再重复发送。
+    if (firstCreation && this.useUtf8Console()) {
+      terminal.sendText('chcp 65001 >nul', true);
+    }
     // 先清屏，让本次运行的输出从干净界面开始（复用时不残留上一次的输出）。
     terminal.sendText(clearCommand, true);
     terminal.sendText(command, true);
@@ -798,6 +825,12 @@ export class RunnerService {
       return false;
     }
     return vscode.workspace.getConfiguration('cpRunner').get<boolean>('run.externalConsole', false) === true;
+  }
+
+  /** 读取 `cpRunner.run.utf8Console` 设置，用纯函数判定是否发送 chcp。 */
+  private useUtf8Console(): boolean {
+    const enabled = vscode.workspace.getConfiguration('cpRunner').get<boolean>('run.utf8Console', true) === true;
+    return shouldUseUtf8Console(process.platform, enabled);
   }
 
   private reportError(message: string): void {

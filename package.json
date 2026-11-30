@@ -6,7 +6,7 @@
   },
   "displayName": "竞赛输入助手 · CP Input Runner",
   "description": "为算法竞赛与刷题场景提供题目输入管理：在资源管理器中固定一块输入面板，按文件绑定 stdin，一键编译运行或调试当前代码。",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "publisher": "local-dev",
   "private": true,
   "license": "MIT",
@@ -226,6 +226,12 @@
           "default": false,
           "scope": "window",
           "description": "Windows 上使用独立控制台窗口运行程序。"
+        },
+        "cpRunner.run.utf8Console": {
+          "type": "boolean",
+          "default": true,
+          "scope": "window",
+          "description": "在 Windows 集成终端中先切换到 UTF-8 代码页（chcp 65001），避免中文输出乱码。若你的源码是 GBK 编码导致乱码，可关闭此项"
         },
         "cpRunner.storage.workspaceOnly": {
           "type": "boolean",

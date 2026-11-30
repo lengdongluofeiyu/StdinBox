@@ -2,7 +2,7 @@
 
 给算法竞赛选手和机试学生用的 VS Code 扩展：在独立的「竞赛助手」视图里固定一块**标准输入面板**，输入按代码文件独立保存，运行或调试当前文件时自动把这段输入喂给程序的 stdin。不用再手写 `freopen`、不用反复开终端粘贴样例、不用为每道题准备一个 `input.txt`。
 
-发布名 `local-dev.cp-input-runner`，当前版本 `0.4.0`。
+发布名 `local-dev.cp-input-runner`，当前版本 `0.4.1`。
 
 ## 功能
 
@@ -47,7 +47,7 @@ npm run compile
 
 ```bash
 npm run package
-code --install-extension cp-input-runner-0.4.0.vsix
+code --install-extension cp-input-runner-0.4.1.vsix
 ```
 
 ## 使用步骤
@@ -92,6 +92,7 @@ code --install-extension cp-input-runner-0.4.0.vsix
 | `cpRunner.args.c` | string[] | `[]` | 编译 C 时追加的额外参数 |
 | `cpRunner.args.python` | string[] | `[]` | 运行 Python 时追加给解释器的参数 |
 | `cpRunner.run.externalConsole` | boolean | `false` | 仅 Windows 生效，用独立控制台窗口运行 |
+| `cpRunner.run.utf8Console` | boolean | `true` | 仅 Windows 生效，集成终端先 `chcp 65001` 再输出，避免中文乱码；GBK 源码乱码时可关闭 |
 | `cpRunner.storage.workspaceOnly` | boolean | `true` | `true` = 运行缓存放当前工作区根目录的 `.vsc-runner/`；`false` = 放源文件所在目录旁 |
 | `cpRunner.run.saveBeforeRun` | boolean | `true` | 运行或调试前自动保存当前文件 |
 | `cpRunner.debug.console` | enum | `integratedTerminal` | `integratedTerminal` / `internalConsole` / `newExternalWindow` |
@@ -110,6 +111,7 @@ Windows 路径含空格时，JSON 里用双反斜杠或正斜杠都可以：
   "cpRunner.storage.workspaceOnly": true,
   "cpRunner.run.saveBeforeRun": true,
   "cpRunner.run.externalConsole": false,
+  "cpRunner.run.utf8Console": true,
   "cpRunner.debug.console": "integratedTerminal"
 }
 ```
@@ -155,7 +157,7 @@ Windows 上 `python` 有时会被 Microsoft Store 的应用执行别名截获，
 | 改了输入但程序读到的还是旧内容 | 确认面板顶部显示的路径就是当前文件；同名文件（如两个 `main.cpp`）分别绑定，注意看路径 |
 | 找不到侧边栏面板 | 点活动栏的「竞赛助手」图标，或命令面板执行 `CP Runner: 打开题目输入` |
 | 点调试提示找不到调试器 | C/C++ 装 `ms-vscode.cpptools`（或 `vadimcn.vscode-lldb`），Python 装 `ms-python.debugpy`；本机还要有 `gdb` / `lldb` / 可用的 Python 解释器 |
-| 中文输出乱码 | 编码取决于本机工具链与终端代码页，扩展不做转码保证；可调整终端编码或源码编码后重试 |
+| 中文输出乱码 | Windows 上默认先 `chcp 65001`（UTF-8）；若源码是 GBK 编码且输出中文乱码，把 `cpRunner.run.utf8Console` 设为 `false`；其他平台编码取决于本机工具链与终端 |
 
 ## 已知范围
 
