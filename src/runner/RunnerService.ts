@@ -5,10 +5,12 @@
  * - 所有平台相关的路径都走 Node 的 path/fs；终端命令由 {@link buildRunCommand}
  *   按 shell 家族转义，运行阶段**直接执行被测程序**并用 shell 原生重定向喂 stdin，
  *   不经过 node / Electron / 临时脚本等任何中间层。
- * - 编译在独立进程中完成（{@link runProcess}），编译器输出实时写入 OutputChannel。
+ * - 编译在独立进程中完成（{@link runProcess}），编译器输出实时写入 OutputChannel，
+ *   同时收集起来用于终端展示与「问题」面板诊断。
  * - 程序本身在集成终端（或 Windows 独立控制台）中运行，因此扩展拿不到退出码，
  *   这里只报告「已启动」，不伪造退出状态。
- * - 失败信息统一写入 OutputChannel；需要用户操作的场景由 {@link RunnerService.execute} 弹出提示。
+ * - 编译失败信息同时写入集成终端（临时文件 + type/cat）、「问题」面板与 OutputChannel；
+ *   需要用户操作的场景由 {@link RunnerService.execute} 弹出提示。
  */
 
 import { mkdir, writeFile } from 'node:fs/promises';
@@ -32,6 +34,70 @@ export interface RunPreparation {
 
 const DEFAULT_CPP_STANDARD = 'cpp17';
 const DEFAULT_C_STANDARD = 'c11';
+
+/** gcc/g++ 诊断行：`file:line:column: error|warning|note: message`。 */
+const COMPILER_DIAGNOSTIC_RE = /^(.+?):(\d+):(\d+):\s+(error|warning|note):\s+(.*)$/;
+
+/** Windows 盘符绝对路径（如 `C:\src\a.cpp`）；在 posix 上跑测试时也要正确识别。 */
+const WINDOWS_ABSOLUTE_RE = /^[A-Za-z]:[\\/]/;
+
+/** 从编译器输出中解析出的一条诊断（纯数据，便于单测与 VS Code 层解耦）。 */
+export interface ParsedDiagnostic {
+  file: string;
+  line: number;
+  column: number;
+  severity: 'error' | 'warning' | 'note';
+  message: string;
+}
+
+/**
+ * 解析 gcc/g++ 的 `file:line:col: severity: message` 诊断行。
+ *
+ * 相对路径按 `cwd` 解析为绝对路径；无法识别的行静默跳过。
+ * Windows 盘符路径（如 `C:\src\a.cpp`）中的冒号不会被误判为分隔符，
+ * 因为正则的非贪婪 `(.+?)` 会一直吃到 `:行:列: ` 才算匹配。
+ */
+export function parseCompilerDiagnostics(output: string, cwd: string): ParsedDiagnostic[] {
+  const diagnostics: ParsedDiagnostic[] = [];
+  for (const rawLine of output.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (line.length === 0) {
+      continue;
+    }
+    const match = COMPILER_DIAGNOSTIC_RE.exec(line);
+    if (match === null) {
+      continue;
+    }
+    const [, filePath, lineText, columnText, severity, message] = match;
+    if (
+      filePath === undefined ||
+      lineText === undefined ||
+      columnText === undefined ||
+      severity === undefined ||
+      message === undefined
+    ) {
+      continue;
+    }
+    const parsedLine = Number(lineText);
+    const parsedColumn = Number(columnText);
+    if (!Number.isSafeInteger(parsedLine) || parsedLine < 1 ||
+        !Number.isSafeInteger(parsedColumn) || parsedColumn < 1) {
+      continue;
+    }
+    const absolutePath =
+      path.isAbsolute(filePath) || WINDOWS_ABSOLUTE_RE.test(filePath)
+        ? filePath
+        : path.resolve(cwd, filePath);
+    diagnostics.push({
+      file: absolutePath,
+      line: parsedLine,
+      column: parsedColumn,
+      severity: severity as ParsedDiagnostic['severity'],
+      message,
+    });
+  }
+  return diagnostics;
+}
 
 /** 可从参数里识别为源文件的扩展名（用于反查源文件目录）。 */
 const SOURCE_EXTENSION = /\.(?:c|cc|cp|cpp|cxx|c\+\+|cppm|ixx|py|pyw)$/i;
@@ -368,6 +434,9 @@ export class RunnerService {
   /** 终端关闭监听器；在构造函数中创建，{@link dispose} 中释放。 */
   private readonly terminalCloseListener: vscode.Disposable;
 
+  /** gcc/g++ 编译诊断；每次编译前清空，失败时按文件写入。 */
+  private readonly diagnostics: vscode.DiagnosticCollection;
+
   /**
    * @param context 只取 `extensionPath`（外部控制台脚本路径）。
    * @param output 输出面板。
@@ -385,6 +454,7 @@ export class RunnerService {
         this.runTerminal = undefined;
       }
     });
+    this.diagnostics = vscode.languages.createDiagnosticCollection('cp-runner');
   }
 
   /**
@@ -395,6 +465,7 @@ export class RunnerService {
    */
   public dispose(): void {
     this.terminalCloseListener.dispose();
+    this.diagnostics.dispose();
     this.runTerminal = undefined;
   }
 
@@ -460,7 +531,8 @@ export class RunnerService {
   /**
    * 按计划编译。Python 无需编译直接返回 true。
    *
-   * 编译器 stdout/stderr 通过 OutputChannel 实时显示；失败时返回 false 并提示用户。
+   * 编译器 stdout/stderr 同时写入 OutputChannel 和内存缓冲区；失败时把错误写入
+   * 终端（临时文件 + type/cat）、「问题」面板，并提示用户。
    */
   public async compile(plan: CompilePlan): Promise<boolean> {
     if (isPythonPlan(plan)) {
@@ -481,35 +553,112 @@ export class RunnerService {
       return false;
     }
 
+    this.diagnostics.clear();
     this.output.appendLine(`[编译] ${plan.compiler} ${plan.compilerArgs.join(' ')}（仅显示，不经过 shell）`);
     this.output.appendLine(`[编译] 工作目录 ${cwd}`);
 
-    const result = await runProcess({ executable: plan.compiler, args: plan.compilerArgs, cwd }, this.output);
+    // 编译器 stdout/stderr 同时进 OutputChannel 与本地缓冲区：
+    // OutputChannel 保留历史记录，缓冲区用于终端展示与「问题」面板。
+    const chunks: string[] = [];
+    const collector = {
+      append: (text: string) => {
+        chunks.push(text);
+        this.output.append(text);
+      },
+    };
+    const result = await runProcess({ executable: plan.compiler, args: plan.compilerArgs, cwd }, collector);
+    const compilerOutput = chunks.join('');
 
     if (result.error !== undefined) {
       const code = (result.error as NodeJS.ErrnoException).code;
-      if (code === 'ENOENT') {
-        const message = `未找到编译器“${plan.compiler}”，请在设置 cpRunner.compilers.gppPath / gccPath 中配置完整路径。`;
-        this.reportError(message);
-        void vscode.window.showErrorMessage(`CP Runner：${message}`);
-        return false;
-      }
-      const message = `编译进程出错：${errorText(result.error)}`;
-      this.reportError(message);
-      void vscode.window.showErrorMessage(`CP Runner：${message}`);
+      const failure = code === 'ENOENT'
+        ? `未找到编译器“${plan.compiler}”，请在设置 cpRunner.compilers.gppPath / gccPath 中配置完整路径。`
+        : `编译进程出错：${errorText(result.error)}`;
+      this.reportError(failure);
+      await this.showCompileErrorInTerminal(compilerOutput.length > 0 ? compilerOutput : failure, plan);
+      this.publishDiagnostics(compilerOutput, cwd);
+      void vscode.window.showErrorMessage('CP Runner 编译失败，错误已显示在终端。');
       return false;
     }
 
     if (result.code !== 0) {
       const reason =
         result.signal !== null ? `被信号 ${result.signal} 终止` : `退出码 ${String(result.code)}`;
-      this.reportError(`编译失败（${reason}），编译器输出见上方。`);
-      void vscode.window.showErrorMessage('CP Runner 编译失败，请查看输出面板中的编译器错误。');
+      this.reportError(`编译失败（${reason}），编译器输出见上方与终端。`);
+      await this.showCompileErrorInTerminal(compilerOutput, plan);
+      this.publishDiagnostics(compilerOutput, cwd);
+      void vscode.window.showErrorMessage('CP Runner 编译失败，错误已显示在终端。');
       return false;
     }
 
     this.output.appendLine(`[编译] 完成 → ${plan.program}`);
     return true;
+  }
+
+  /**
+   * 把编译错误写入临时文件，再让集成终端 `type`（cmd）/ `cat`（posix）原样显示。
+   *
+   * 相比逐行 echo，这个方案不需要处理 `& | < > ^ %` 等 shell 元字符的转义：
+   * 文件路径用引号包裹，内容由 type/cat 原样输出。终端复用运行终端对象，
+   * 清屏后先显示错误再显示提示；不 dispose 终端（复用规则同 {@link launch}）。
+   */
+  private async showCompileErrorInTerminal(compilerOutput: string, plan: CompilePlan): Promise<void> {
+    const shell = resolveTerminalShell();
+    const errorFile = path.join(path.dirname(plan.stdinPath), 'compile-error.txt');
+    const content = compilerOutput.trim().length > 0
+      ? compilerOutput.trimEnd()
+      : '(编译器没有输出任何内容)';
+    try {
+      await writeFile(errorFile, `${content}\n`, 'utf8');
+    } catch (error) {
+      // 写临时文件失败不应该遮蔽原本的编译失败提示。
+      this.output.appendLine(`[错误] 无法写入编译错误文件 ${errorFile}：${errorText(error)}`);
+      return;
+    }
+
+    const terminal = this.runTerminal ?? vscode.window.createTerminal({
+      name: terminalTitle(path.basename(plan.program), this.extensionVersion),
+      ...(shell.shellPath === undefined ? {} : { shellPath: shell.shellPath }),
+    });
+    this.runTerminal = terminal;
+    terminal.show();
+
+    const clearCommand = shell.shellKind === 'posix' ? 'clear' : 'cls';
+    const quotedPath = shell.shellKind === 'posix'
+      ? `"${errorFile.replace(/[\\"$`]/g, (match) => `\\${match}`)}"`
+      : `"${errorFile.replace(/"/g, '""')}"`;
+    const readCommand = shell.shellKind === 'posix' ? `cat ${quotedPath}` : `type ${quotedPath}`;
+    terminal.sendText(clearCommand, true);
+    terminal.sendText(readCommand, true);
+    terminal.sendText(shell.shellKind === 'posix' ? 'echo ""' : 'echo.', true);
+    terminal.sendText(
+      shell.shellKind === 'posix'
+        ? 'echo "[CP Runner] 编译失败，请修正后重新运行。"'
+        : 'echo [CP Runner] 编译失败，请修正后重新运行。',
+      true
+    );
+    this.output.appendLine(`[编译] 错误已写入终端：${errorFile}`);
+  }
+
+  /** 把 gcc/g++ 错误行写入「问题」面板；解析失败或无匹配时静默跳过。 */
+  private publishDiagnostics(compilerOutput: string, cwd: string): void {
+    const parsed = parseCompilerDiagnostics(compilerOutput, cwd);
+    const byFile = new Map<string, vscode.Diagnostic[]>();
+    for (const item of parsed) {
+      const severity = item.severity === 'error'
+        ? vscode.DiagnosticSeverity.Error
+        : item.severity === 'warning'
+          ? vscode.DiagnosticSeverity.Warning
+          : vscode.DiagnosticSeverity.Information;
+      const range = new vscode.Range(item.line - 1, item.column - 1, item.line - 1, item.column);
+      const diagnostic = new vscode.Diagnostic(range, item.message, severity);
+      const list = byFile.get(item.file) ?? [];
+      list.push(diagnostic);
+      byFile.set(item.file, list);
+    }
+    for (const [file, list] of byFile) {
+      this.diagnostics.set(vscode.Uri.file(file), list);
+    }
   }
 
   /**

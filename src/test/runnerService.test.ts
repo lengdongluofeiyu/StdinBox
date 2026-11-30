@@ -126,6 +126,32 @@ const vscodeStub = {
       };
     },
   },
+  languages: {
+    createDiagnosticCollection(): { set(): void; clear(): void; dispose(): void } {
+      return { set() {}, clear() {}, dispose() {} };
+    },
+  },
+  Uri: {
+    file(fsPath: string): { scheme: string; fsPath: string } {
+      return { scheme: 'file', fsPath };
+    },
+  },
+  Range: class {
+    constructor(
+      public readonly startLine: number,
+      public readonly startCharacter: number,
+      public readonly endLine: number,
+      public readonly endCharacter: number
+    ) {}
+  },
+  DiagnosticSeverity: { Error: 0, Warning: 1, Information: 2 },
+  Diagnostic: class {
+    constructor(
+      public readonly range: unknown,
+      public readonly message: string,
+      public readonly severity: number
+    ) {}
+  },
 };
 
 function installVscodeStub(): void {
@@ -147,6 +173,7 @@ const {
   RunnerService,
   isPythonPlan,
   locateSourcePath,
+  parseCompilerDiagnostics,
   readChoice,
   readCompilerSettings,
   resolveRunCwd,

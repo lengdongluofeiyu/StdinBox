@@ -2,6 +2,21 @@
 
 本文件的格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.4.0] - 2026-11-30
+
+编译错误不再藏在输出面板里：失败时直接显示在集成终端，并同时写入「问题」面板，点击即可跳到对应源码行。
+
+### 新增
+
+- 编译失败时把编译器 stdout/stderr 写入临时文件 `compile-error.txt`，再让复用中的运行终端用 `type`（cmd）/ `cat`（posix）原样显示，先清屏再显示错误与提示。文件路径用引号包裹、内容由系统命令读取，不经过 shell 转义，因此 `& | < > ^ %` 等特殊字符不会丢失或被解释。
+- 新增 `cp-runner` 诊断集合：用 gcc 的 `file:line:col: error|warning|note: message` 正则解析编译输出，写入 VS Code「问题」面板（error → Error，warning → Warning，note → Information）；每次编译前清空，无匹配行时静默跳过。
+- 新增纯函数 `parseCompilerDiagnostics(output, cwd)` 及单元测试，覆盖标准错误行、warning、多行混合、无匹配、相对路径按 cwd 解析与 Windows 盘符路径。
+- 编译失败弹窗改为「CP Runner 编译失败，错误已显示在终端。」；OutputChannel 保留全部编译器输出历史。
+
+### 升级提示
+
+`code --install-extension` 在版本号相同时**不会覆盖**已安装版本。请先安装 `cp-input-runner-0.4.0.vsix`（版本号已提升），再重载窗口。
+
 ## [0.3.0] - 2026-11-29
 
 集成终端跨运行复用：反复点「运行」不再堆出一排终端标签，始终在同一个终端里刷新输出。
