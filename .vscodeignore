@@ -1,5 +1,7 @@
 .vscode/**
+.github/**
 src/**
+scripts/**
 docs/**
 tsconfig.json
 package-lock.json

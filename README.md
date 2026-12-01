@@ -1,5 +1,7 @@
 # StdinBox · 竞赛输入盒子
 
+[![CI](https://github.com/lengdongluofeiyu/StdinBox/actions/workflows/ci.yml/badge.svg)](https://github.com/lengdongluofeiyu/StdinBox/actions/workflows/ci.yml)
+
 给算法竞赛选手和机试学生用的 VS Code 扩展：在独立的「竞赛助手」视图里固定一块**标准输入面板**，输入按代码文件独立保存，运行或调试当前文件时自动把这段输入喂给程序的 stdin。不用再手写 `freopen`、不用反复开终端粘贴样例、不用为每道题准备一个 `input.txt`。
 
 发布名 `lengdongluofeiyu.stdinbox`，当前版本 `0.6.0`。

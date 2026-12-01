@@ -18,6 +18,10 @@
 - 终端与外部控制台脚本里的退出码变量从 `CP_EXIT` / `CP_RUNNER_EXIT` 统一改为 `STDINBOX_EXIT`。
 - 仓库地址改为 `https://github.com/lengdongluofeiyu/StdinBox.git`。
 
+### 新增
+
+- GitHub Actions CI：Ubuntu / Windows × Node 20 / 22 矩阵跑类型检查与单元测试，并在每次推送时产出可安装的 vsix 工件。
+
 ### 升级提示
 
 - **旧设置不会自动迁移**：请手动把 `settings.json` 里的 `cpRunner.*` 逐项改名为 `stdinBox.*`，否则新版本读不到这些配置（会回退到默认值）。

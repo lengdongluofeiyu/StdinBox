@@ -38,7 +38,7 @@
     "vscode:prepublish": "npm run compile",
     "compile": "tsc -p ./",
     "watch": "tsc -w -p ./",
-    "test": "npm run compile && node --test \"dist/test/*.test.js\"",
+    "test": "npm run compile && node scripts/run-tests.js",
     "check": "tsc -p ./ --noEmit",
     "package": "vsce package --no-dependencies"
   },
