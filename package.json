@@ -2,12 +2,12 @@
   "name": "cp-input-runner",
   "repository": {
     "type": "git",
-    "url": "https://github.com/local-dev/cp-input-runner.git"
+    "url": "https://github.com/lengdongluofeiyu/-.git"
   },
   "displayName": "竞赛输入助手 · CP Input Runner",
   "description": "为算法竞赛与刷题场景提供题目输入管理：在资源管理器中固定一块输入面板，按文件绑定 stdin，一键编译运行或调试当前代码。",
   "version": "0.5.1",
-  "publisher": "local-dev",
+  "publisher": "lengdongluofeiyu",
   "private": true,
   "license": "MIT",
   "engines": {

@@ -25,7 +25,7 @@ import type { InputViewDelegate, InputViewState } from './ui/InputViewProvider';
 import { InputViewProvider } from './ui/InputViewProvider';
 
 const OUTPUT_CHANNEL_NAME = 'CP Runner';
-const SETTINGS_QUERY = '@ext:local-dev.cp-input-runner';
+const SETTINGS_QUERY = '@ext:lengdongluofeiyu.cp-input-runner';
 const SAVE_DEBOUNCE_MS = 250;
 const UNSUPPORTED_DISPLAY_PATH = '打开 C、C++ 或 Python 文件开始';
 const BUSY_MESSAGE = 'CP Runner：正在编译或启动上一个任务，请稍候再试。';
