@@ -6,7 +6,7 @@
   },
   "displayName": "竞赛输入助手 · CP Input Runner",
   "description": "为算法竞赛与刷题场景提供题目输入管理：在资源管理器中固定一块输入面板，按文件绑定 stdin，一键编译运行或调试当前代码。",
-  "version": "0.4.2",
+  "version": "0.5.1",
   "publisher": "local-dev",
   "private": true,
   "license": "MIT",
@@ -244,6 +244,14 @@
           "default": true,
           "scope": "window",
           "description": "运行或调试前自动保存当前文件。"
+        },
+        "cpRunner.run.stackSizeMB": {
+          "type": "number",
+          "default": 0,
+          "minimum": 0,
+          "maximum": 512,
+          "scope": "resource",
+          "description": "Windows 上编译时把程序栈大小设为指定 MB（通过 -Wl,--stack）。0 表示使用编译器默认值（通常 1MB）。算法题深递归建议设为 64（与常见 OJ 内存限制相当）。仅对 C/C++ 生效，且仅在 Windows 上生效。"
         },
         "cpRunner.debug.console": {
           "type": "string",

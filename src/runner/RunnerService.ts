@@ -188,6 +188,9 @@ export function readCompilerSettings(document: vscode.TextDocument): CompilerSet
     pythonPath = 'python3';
   }
 
+  const stackRaw = configuration.get<number>('run.stackSizeMB', 0);
+  const stackSizeMB = typeof stackRaw === 'number' && Number.isFinite(stackRaw) && stackRaw > 0 ? stackRaw : 0;
+
   return {
     gppPath,
     gccPath,
@@ -195,6 +198,7 @@ export function readCompilerSettings(document: vscode.TextDocument): CompilerSet
     cppArgs: readArgumentList(configuration, 'args.cpp'),
     cArgs: readArgumentList(configuration, 'args.c'),
     pythonArgs: readArgumentList(configuration, 'args.python'),
+    stackSizeMB,
   };
 }
 

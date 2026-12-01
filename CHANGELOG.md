@@ -2,6 +2,40 @@
 
 本文件的格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.5.1] - 2026-12-01
+
+栈大小与额外编译参数现在可以直接在侧边栏输入面板上改，不用再跳转到 VS Code 设置页。
+
+### 新增
+
+- 输入框下方新增「编译」一行：栈大小下拉框（默认 / 16 MB / 64 MB / 256 MB）与额外编译参数输入框（placeholder `如 -O2 -Wextra`）。栈大小改动立即写入 `cpRunner.run.stackSizeMB`；参数按空格分词后写入 `cpRunner.args.cpp`，回车或失焦时提交，避免每敲一个字符就写一次配置。
+- `InputViewState` 新增 `stackSizeMB` 与 `extraCppArgs` 字段；`InputViewDelegate` 新增 `setStackSize(sizeMB)` 与 `setExtraArgs(raw)`。
+- 写入配置时优先用工作区作用域；没有工作区（单文件打开）时自动回退到用户设置，失败会写进「CP Runner」输出面板并弹提示，不会静默。
+- 面板回显做了安全处理：参数值走 `escapeHtml` 属性转义与 `toScriptLiteral` 脚本注入；若 `settings.json` 里手写了非预设的栈大小（例如 `32`），下拉框会补一个临时选项用于回显。
+
+### 说明
+
+- 栈大小仍只在 Windows + C/C++ 上生效（通过 `-Wl,--stack`），面板只是这个设置的另一个入口。
+
+## [0.5.0] - 2026-12-01
+
+修复「程序没有任何输出就结束」这一常见误判：Windows 的默认栈只有 1MB，深递归会在运行时直接崩溃且不打印任何信息；现在可以直接在设置里指定栈大小。
+
+### 新增
+
+- 新设置 `cpRunner.run.stackSizeMB`（number，默认 `0`，范围 0–512，scope `resource`）：Windows 上编译 C/C++ 时用链接参数 `-Wl,--stack,<字节数>` 把程序栈设为指定 MB。`0` 表示沿用编译器默认值（通常 1MB），深递归建议设为 `64`（与常见 OJ 的内存限制相当）。
+- 导出纯函数 `stackSizeArg(platform, stackSizeMB)`：只在 `win32` 且取值合法（有限数、>0、≤512）时返回 `-Wl,--stack,<字节数>`，否则返回 `null`。Linux / macOS 的栈由 `ulimit -s` 在运行时控制，编译参数不适用，因此不追加任何参数。
+- 新增 `src/test/stackSize.test.ts`（10 项）：覆盖 win32 64MB、0、undefined、linux、darwin、负数、NaN、Infinity、超过上限、小数向下取整。
+
+### 说明
+
+- 栈参数插在 `cpRunner.args.cpp` / `cpRunner.args.c` 之后、源文件之前。若之前在 `cpRunner.args.cpp` 里手写过 `-Wl,--stack,...`，建议删掉其中一处，避免重复传参导致实际生效值不明确。
+- 仅对 C/C++ 生效，Python 计划不受影响。
+
+### 升级提示
+
+`code --install-extension` 在版本号相同时**不会覆盖**已安装版本。请先安装 `cp-input-runner-0.5.0.vsix`（版本号已提升），再重载窗口。
+
 ## [0.4.2] - 2026-12-01
 
 程序结束后终端会直接显示**退出码**，非零时给出中文提示，用户不用再猜"是崩溃了还是本来就没输出"。

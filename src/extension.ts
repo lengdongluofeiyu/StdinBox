@@ -34,6 +34,10 @@ const UNSUPPORTED_MESSAGE = 'CP Runner：当前文件不是可运行的源文件
 const SAVE_FIRST_MESSAGE = 'CP Runner：请先保存文件再运行（cpRunner.run.saveBeforeRun 已关闭）。';
 const SAVE_FAILED_MESSAGE = 'CP Runner：保存文件失败，已取消。';
 const CLEAR_CONFIRM = '清空';
+/** 与 package.json 中 cpRunner.run.stackSizeMB 的 maximum 保持一致。 */
+const MAX_STACK_SIZE_MB = 512;
+const STACK_SETTING_KEY = 'run.stackSizeMB';
+const CPP_ARGS_SETTING_KEY = 'args.cpp';
 
 /** CodeLens 与命令注册共用的语言范围（与 package.json 的 when 条件保持一致）。 */
 const SUPPORTED_LANGUAGE_SELECTORS: vscode.DocumentFilter[] = [
@@ -163,6 +167,7 @@ class CpRunnerExtension implements InputViewDelegate {
 
   public async getState(): Promise<InputViewState> {
     const uri = this.boundUri;
+    const compileSettings = this.readPanelCompileSettings(uri);
     if (!uri) {
       return {
         filePath: null,
@@ -172,6 +177,8 @@ class CpRunnerExtension implements InputViewDelegate {
         status: this.status ?? '',
         running: this.isBusy(),
         supported: false,
+        stackSizeMB: compileSettings.stackSizeMB,
+        extraCppArgs: compileSettings.extraCppArgs,
       };
     }
 
@@ -188,6 +195,8 @@ class CpRunnerExtension implements InputViewDelegate {
       status: this.status ?? this.defaultStatus(language, filePath),
       running: this.isBusy(),
       supported: true,
+      stackSizeMB: compileSettings.stackSizeMB,
+      extraCppArgs: compileSettings.extraCppArgs,
     };
   }
 
@@ -266,6 +275,40 @@ class CpRunnerExtension implements InputViewDelegate {
 
   public async openSettings(): Promise<void> {
     await vscode.commands.executeCommand('workbench.action.openSettings', SETTINGS_QUERY);
+  }
+
+  /**
+   * 面板内直接改栈大小（不跳转设置页）。
+   *
+   * 写入 `cpRunner.run.stackSizeMB`；没有工作区时 `ConfigurationTarget.Workspace` 会失败，
+   * 这里回退到全局（用户）设置，保证单文件打开也能改。
+   */
+  public async setStackSize(sizeMB: number): Promise<void> {
+    const size = Number.isFinite(sizeMB) ? Math.floor(sizeMB) : 0;
+    if (size < 0 || size > MAX_STACK_SIZE_MB) {
+      this.reportHostError(`栈大小 ${sizeMB} 超出允许范围（0–${MAX_STACK_SIZE_MB} MB）`, new Error('out of range'));
+      return;
+    }
+    const written = await this.updateSetting(STACK_SETTING_KEY, size, '保存栈大小失败');
+    if (!written) {
+      return;
+    }
+    this.status = size > 0 ? `栈大小已设为 ${size} MB` : '栈大小已恢复默认';
+    this.refresh();
+  }
+
+  /** 面板内直接改额外编译参数：按空格分词后写入 `cpRunner.args.cpp`。 */
+  public async setExtraArgs(raw: string): Promise<void> {
+    const args = (typeof raw === 'string' ? raw : '')
+      .split(/\s+/)
+      .map((item) => item.trim())
+      .filter((item) => item.length > 0);
+    const written = await this.updateSetting(CPP_ARGS_SETTING_KEY, args, '保存额外编译参数失败');
+    if (!written) {
+      return;
+    }
+    this.status = args.length > 0 ? `额外参数：${args.join(' ')}` : '额外参数已清空';
+    this.refresh();
   }
 
   public async openFile(): Promise<void> {
@@ -666,6 +709,53 @@ class CpRunnerExtension implements InputViewDelegate {
   }
 
   // ------------------------------------------------------------------ 辅助
+
+  /**
+   * 写 `cpRunner.*` 配置：优先写工作区，失败或无工作区时回退到全局设置。
+   *
+   * 单文件打开（没有工作区）时 `ConfigurationTarget.Workspace` 会抛错，
+   * 因此必须回退，否则面板上的改动会静默失败。
+   */
+  private async updateSetting(key: string, value: unknown, failureMessage: string): Promise<boolean> {
+    const uri = this.boundUri;
+    const configuration = vscode.workspace.getConfiguration('cpRunner', uri);
+    try {
+      await configuration.update(key, value, vscode.ConfigurationTarget.Workspace);
+      return true;
+    } catch (error) {
+      this.output.appendLine(
+        `[配置] 写入工作区设置 cpRunner.${key} 失败，回退到用户设置：${errorText(error)}`
+      );
+    }
+    try {
+      await configuration.update(key, value, vscode.ConfigurationTarget.Global);
+      return true;
+    } catch (error) {
+      this.reportHostError(`${failureMessage}（cpRunner.${key}）`, error);
+      return false;
+    }
+  }
+
+  /** 读取面板需要回显的编译配置（栈大小 + 额外 C++ 参数）。 */
+  private readPanelCompileSettings(uri: vscode.Uri | undefined): { stackSizeMB: number; extraCppArgs: string } {
+    const configuration = vscode.workspace.getConfiguration('cpRunner', uri);
+    const rawStack = configuration.get<number>(STACK_SETTING_KEY, 0);
+    const stackSizeMB =
+      typeof rawStack === 'number' && Number.isFinite(rawStack) && rawStack > 0
+        ? Math.min(Math.floor(rawStack), MAX_STACK_SIZE_MB)
+        : 0;
+
+    const rawArgs = configuration.get<unknown>(CPP_ARGS_SETTING_KEY, []);
+    const parts: string[] = [];
+    if (Array.isArray(rawArgs)) {
+      for (const item of rawArgs as unknown[]) {
+        if (typeof item === 'string' && item.trim().length > 0) {
+          parts.push(item.trim());
+        }
+      }
+    }
+    return { stackSizeMB, extraCppArgs: parts.join(' ') };
+  }
 
   private refresh(): void {
     if (this.disposed) {

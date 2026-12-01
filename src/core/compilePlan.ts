@@ -13,6 +13,8 @@ export interface CompilerSettings {
   cppArgs: string[];
   cArgs: string[];
   pythonArgs: string[];
+  /** Windows 上追加 `-Wl,--stack,<N>` 的栈大小（MB）；0/undefined 表示不改。 */
+  stackSizeMB?: number;
   /**
    * 构建产物根目录（可选）。非空时优先于 `workspaceRoot` 与源文件目录；
    * 相对路径按 `workspaceRoot`（若提供）解析，否则按当前进程目录解析。
@@ -59,6 +61,37 @@ export function standardForChoice(choice: LanguageChoice): string | null {
     default:
       return null;
   }
+}
+
+/** 栈大小设置允许的最大 MB 数；超出视为配置错误，直接忽略。 */
+const MAX_STACK_SIZE_MB = 512;
+
+/**
+ * 生成 Windows 下的栈大小链接参数 `-Wl,--stack,<字节数>`。
+ *
+ * Windows 的 PE 可执行文件默认栈只有 1MB，深递归会在运行时直接崩溃且不打印任何信息；
+ * 用链接参数把栈抬高即可对齐常见 OJ 的 64MB 内存限制。Linux / macOS 的栈由
+ * `ulimit -s` 在运行时控制，编译参数不起作用，因此只在 `win32` 上返回参数。
+ *
+ * @param platform 目标平台
+ * @param stackSizeMB 期望的栈大小（MB）；小数先向下取整到整 MB
+ * @returns 需要追加的编译参数；不适用或取值非法（非有限数、≤0、超过 512）时返回 null
+ */
+export function stackSizeArg(platform: NodeJS.Platform, stackSizeMB: number | undefined): string | null {
+  if (platform !== 'win32') {
+    return null;
+  }
+  if (typeof stackSizeMB !== 'number' || !Number.isFinite(stackSizeMB)) {
+    return null;
+  }
+  if (stackSizeMB <= 0 || stackSizeMB > MAX_STACK_SIZE_MB) {
+    return null;
+  }
+  const wholeMB = Math.floor(stackSizeMB);
+  if (!Number.isFinite(wholeMB) || wholeMB <= 0) {
+    return null;
+  }
+  return `-Wl,--stack,${wholeMB * 1024 * 1024}`;
 }
 
 /** auto 模式下的默认标准：C++ 用 c++17，C 用 c11。 */
@@ -187,11 +220,23 @@ export function createCompilePlan(
 
   const absoluteSource = path.resolve(sourcePath);
   const program = path.join(outputBase, platform === 'win32' ? `${stem}.exe` : stem);
+  const stackArg = stackSizeArg(platform, settings.stackSizeMB);
+  const stackArgs = stackArg === null ? [] : [stackArg];
 
   return {
     language,
     compiler,
-    compilerArgs: [`-std=${standard}`, '-g', '-O0', '-Wall', ...extraArgs, absoluteSource, '-o', program],
+    compilerArgs: [
+      `-std=${standard}`,
+      '-g',
+      '-O0',
+      '-Wall',
+      ...extraArgs,
+      ...stackArgs,
+      absoluteSource,
+      '-o',
+      program,
+    ],
     program,
     programArgs: [],
     stdinPath,

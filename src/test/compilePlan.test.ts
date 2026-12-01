@@ -205,6 +205,28 @@ test('非 win32 平台的可执行文件不带 .exe 后缀', () => {
   ok(!plan.program.endsWith('.exe'), plan.program);
 });
 
+test('win32 上 stackSizeMB 插入栈参数，位置在源文件与 -o 之前', () => {
+  const file = source('main.cpp');
+  const plan = requirePlan(createCompilePlan(file, 'cpp17', settings({ stackSizeMB: 64 }), 'win32'));
+  const stackIndex = plan.compilerArgs.indexOf('-Wl,--stack,67108864');
+  ok(stackIndex >= 0, plan.compilerArgs.join(' '));
+  const sourceIndex = plan.compilerArgs.indexOf(path.resolve(file));
+  const outputIndex = plan.compilerArgs.indexOf('-o');
+  ok(stackIndex < sourceIndex, '栈参数必须在源文件之前');
+  ok(stackIndex < outputIndex, '栈参数必须在 -o 之前');
+  strictEqual(plan.compilerArgs.filter((arg) => arg.startsWith('-Wl,--stack,')).length, 1);
+});
+
+test('非 win32 上 stackSizeMB 不产生任何栈参数', () => {
+  const plan = requirePlan(createCompilePlan(source('main.cpp'), 'cpp17', settings({ stackSizeMB: 64 }), 'linux'));
+  strictEqual(plan.compilerArgs.filter((arg) => arg.startsWith('-Wl,--stack,')).length, 0);
+});
+
+test('Python 计划不受 stackSizeMB 影响', () => {
+  const plan = requirePlan(createCompilePlan(source('main.py'), 'python', settings({ stackSizeMB: 64 }), 'win32'));
+  strictEqual(plan.compilerArgs.length, 0);
+});
+
 test('standardForChoice 覆盖所有显式标准', () => {
   strictEqual(standardForChoice('cpp11'), 'c++11');
   strictEqual(standardForChoice('cpp17'), 'c++17');

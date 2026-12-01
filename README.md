@@ -15,6 +15,7 @@
 - **断点调试**：复用同一份输入，在源文件行号旁打断点后直接调试。C/C++ 优先用 cpptools，未安装时回退 CodeLLDB；Python 用 debugpy。
 - **工具链路径可配**：`g++`、`gcc`、`python` 都可以填完整路径，适合 Windows 上装了多个 MinGW / 多个 Python 的情况。
 - **额外编译参数**：`cpRunner.args.*` 以数组形式追加，每个参数是独立元素，例如 `-Wall`、`-Wextra` 写成两项。
+- **面板内直接改编译选项**：输入框下方的「编译」一行可以直接选栈大小（默认 / 16 / 64 / 256 MB，Windows 上对应 `-Wl,--stack`），并在输入框里写额外编译参数（如 `-O2 -Wextra`，回车或失焦即保存），不用跳转到 VS Code 设置页。
 - **Windows 独立黑窗**：`cpRunner.run.externalConsole` 打开后改用独立控制台窗口运行，方便交互式程序。
 - **无网络**：不会把输入内容或代码发送到任何网络服务。
 
@@ -47,7 +48,7 @@ npm run compile
 
 ```bash
 npm run package
-code --install-extension cp-input-runner-0.4.2.vsix
+code --install-extension cp-input-runner-0.5.1.vsix
 ```
 
 ## 使用步骤
@@ -95,6 +96,7 @@ code --install-extension cp-input-runner-0.4.2.vsix
 | `cpRunner.run.utf8Console` | boolean | `true` | 仅 Windows 生效，集成终端先 `chcp 65001` 再输出，避免中文乱码；GBK 源码乱码时可关闭 |
 | `cpRunner.storage.workspaceOnly` | boolean | `true` | `true` = 运行缓存放当前工作区根目录的 `.vsc-runner/`；`false` = 放源文件所在目录旁 |
 | `cpRunner.run.saveBeforeRun` | boolean | `true` | 运行或调试前自动保存当前文件 |
+| `cpRunner.run.stackSizeMB` | number | `0` | 仅 Windows + C/C++ 生效：编译时用 `-Wl,--stack` 把栈设为指定 MB（0 = 编译器默认，通常 1MB；上限 512）。深递归建议 `64`。可直接在输入面板的「编译」一行里修改 |
 | `cpRunner.debug.console` | enum | `integratedTerminal` | `integratedTerminal` / `internalConsole` / `newExternalWindow` |
 
 ### 示例 settings.json
@@ -158,6 +160,7 @@ Windows 上 `python` 有时会被 Microsoft Store 的应用执行别名截获，
 | 找不到侧边栏面板 | 点活动栏的「竞赛助手」图标，或命令面板执行 `CP Runner: 打开题目输入` |
 | 点调试提示找不到调试器 | C/C++ 装 `ms-vscode.cpptools`（或 `vadimcn.vscode-lldb`），Python 装 `ms-python.debugpy`；本机还要有 `gdb` / `lldb` / 可用的 Python 解释器 |
 | 中文输出乱码 | Windows 上默认先 `chcp 65001`（UTF-8）；若源码是 GBK 编码且输出中文乱码，把 `cpRunner.run.utf8Console` 设为 `false`；其他平台编码取决于本机工具链与终端 |
+| 程序没有任何输出就结束（退出码非零或直接崩溃） | 很可能是**栈溢出**：Windows 默认栈只有 1MB，深递归（线段树、DFS、快速排序等）会直接崩掉且不打印任何信息。把 `cpRunner.run.stackSizeMB` 设为 `64`（对齐常见 OJ 的 64MB 内存限制）后重新运行。注意 OJ 的 64MB 是进程总内存限制，与本地栈大小不是一回事，所以会出现「本地崩溃、OJ 通过」 |
 
 ## 已知范围
 
