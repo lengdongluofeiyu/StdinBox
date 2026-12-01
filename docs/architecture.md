@@ -1,4 +1,4 @@
-# 竞赛输入助手 · CP Input Runner 架构说明
+# StdinBox · 竞赛输入盒子 架构说明
 
 本文描述扩展的模块边界、数据流与关键实现约定。只记录已确定的设计，不承诺尚未实现的行为。
 
@@ -46,28 +46,28 @@
 ## 4. 运行流程
 
 1. 取当前目标文档（活动编辑器，或命令/CodeLens 传入的 `Uri`）：仅接受 `c`、`cpp`、`python`；否则在 OutputChannel 与提示中给出原因并退出。
-2. 若 `cpRunner.run.saveBeforeRun` 为真，先保存该文档。
+2. 若 `stdinBox.run.saveBeforeRun` 为真，先保存该文档。
 3. `RunnerService.prepare`：读取设置 → 生成编译计划 → 把当前绑定的输入写入 stdin 文件。
-   - 构建产物根目录：`cpRunner.storage.workspaceOnly` 为真且存在工作区时为 `<workspaceRoot>/.vsc-runner/bin`，否则为 `<源文件目录>/.vsc-runner/bin`。
+   - 构建产物根目录：`stdinBox.storage.workspaceOnly` 为真且存在工作区时为 `<workspaceRoot>/.vsc-runner/bin`，否则为 `<源文件目录>/.vsc-runner/bin`。
    - 产物名：`<清洗后的源文件名去扩展名>-<sha256(规范化路径)前 16 位>`，避免不同目录的同名文件互相覆盖。
    - stdin 文件：同一目录下的 `<同名>.stdin.txt`，每次运行前覆盖写入。
 4. C/C++ 编译：
-   - 编译器取 `cpRunner.compilers.gppPath` / `gccPath`；参数为
-     `-std=<cpRunner.standard.cpp|c>`、`-g -O0 -Wall`、`cpRunner.args.cpp` / `args.c` 的额外参数、源文件绝对路径、`-o <产物路径>`。
-   - 编译经 `runProcess`（`child_process.spawn`，`shell: false`，stdin 为 `ignore`）执行，编译器 stdout/stderr 实时写入 **OutputChannel「CP Runner」**。
+   - 编译器取 `stdinBox.compilers.gppPath` / `gccPath`；参数为
+     `-std=<stdinBox.standard.cpp|c>`、`-g -O0 -Wall`、`stdinBox.args.cpp` / `args.c` 的额外参数、源文件绝对路径、`-o <产物路径>`。
+   - 编译经 `runProcess`（`child_process.spawn`，`shell: false`，stdin 为 `ignore`）执行，编译器 stdout/stderr 实时写入 **OutputChannel「StdinBox」**。
    - 找不到编译器（ENOENT）、启动失败或退出码非零时：错误写入 OutputChannel 并弹出提示，不启动程序。
-5. Python 不编译：解释器取 `cpRunner.compilers.pythonPath`（非 Windows 且配置仍为默认 `python` 时改用 `python3`），参数为 `cpRunner.args.python` 追加源文件绝对路径。
+5. Python 不编译：解释器取 `stdinBox.compilers.pythonPath`（非 Windows 且配置仍为默认 `python` 时改用 `python3`），参数为 `stdinBox.args.python` 追加源文件绝对路径。
 6. 启动程序：把 `{ executable, args, cwd, stdinPath, env? }` 编码为 base64url，交给集成终端里的 `dist/terminalRunner.js` 执行。
    - `terminalRunner` 打开 stdin 文件并以 `stdio: ['pipe', 'inherit', 'inherit']` 启动被测程序，把文件流 pipe 到它的标准输入；EPIPE（程序不读输入）视为正常。
 7. 输出：被测程序的 **stdout/stderr 直接 `inherit` 终端**，颜色、交互、进度条原样保留，不经过扩展宿主；扩展也**拿不到程序的退出码**。
-   - `terminalRunner` 在程序结束时向 stderr 打印一行 `[CP Runner] 程序结束，退出码 N`（或信号终止提示），并设置自身 `process.exitCode`，不调用 `process.exit`，以便终端保留输出。
+   - `terminalRunner` 在程序结束时向 stderr 打印一行 `[StdinBox] 程序结束，退出码 N`（或信号终止提示），并设置自身 `process.exitCode`，不调用 `process.exit`，以便终端保留输出。
    - 扩展侧只在 OutputChannel 记录"已启动"，不伪造运行结果。
 
 ### 终端与外部控制台
 
-- 默认使用 `vscode.window.createTerminal` 创建集成终端，名称 `CP Runner · <文件名>`，`cwd` 取工作区根目录（无工作区时取源文件目录）。
+- 默认使用 `vscode.window.createTerminal` 创建集成终端，名称 `StdinBox · <文件名>`，`cwd` 取工作区根目录（无工作区时取源文件目录）。
 - 终端 shell 家族由 `terminal.integrated.defaultProfile.<平台>` 的 profile 名启发式判定为 `cmd` / `powershell` / `posix`，三种家族各自使用对应的引号规则；无法识别时按平台取默认值（Windows PowerShell、其他 bash）。
-- `cpRunner.run.externalConsole` 为真且平台为 Windows 时，改为在独立控制台窗口运行：生成 `.cmd` 脚本到 `os.tmpdir()` 下的临时目录（`chcp 65001` 保证中文输出、结束后 `pause`），再用 `cmd /c start "<标题>" "<脚本>"` 启动；非 Windows 直接报错并回退集成终端。
+- `stdinBox.run.externalConsole` 为真且平台为 Windows 时，改为在独立控制台窗口运行：生成 `.cmd` 脚本到 `os.tmpdir()` 下的临时目录（`chcp 65001` 保证中文输出、结束后 `pause`），再用 `cmd /c start "<标题>" "<脚本>"` 启动；非 Windows 直接报错并回退集成终端。
 - 命令构造与平台判定分离，均为纯函数，便于测试。
 
 ### base64url 参数传递
@@ -80,13 +80,13 @@
 
 ## 5. 调试
 
-- `cpRunner.debug` 不直接拉起调试器，而是生成调试配置并交给 `vscode.debug.startDebugging`，复用已安装的调试扩展。
+- `stdinBox.debug` 不直接拉起调试器，而是生成调试配置并交给 `vscode.debug.startDebugging`，复用已安装的调试扩展。
 - C/C++：**优先 cpptools（`cppdbg`）**，未安装时回退 CodeLLDB（`lldb`）；两者都缺失时提示安装（带「安装扩展」按钮）。
   - cppdbg 的 stdin 通过 `args: ['<', stdinPath]` 注入——`'<'` 是 cpptools 约定的输入重定向标记，后一项是输入文件路径。
   - lldb 的 stdin 通过 `stdio: [stdinPath, null, null]` 注入。
   - `MIMode`：Windows / Linux 为 `gdb`，macOS 为 `lldb`。
 - Python：使用 `debugpy` 类型配置，并生成一个极薄的 wrapper 脚本（`stdinBootstrap.py`）：先用 `sys.stdin = open(stdinPath, 'r', encoding='utf-8')` 接管输入，再以 `runpy.run_path(source, run_name='__main__')` 执行用户源文件，因此断点仍落在用户源码上；wrapper 路径与源文件路径经 `args` 传入。
-- 控制台类型来自 `cpRunner.debug.console`，映射到各调试器自己的字段：
+- 控制台类型来自 `stdinBox.debug.console`，映射到各调试器自己的字段：
   - `integratedTerminal` → cppdbg `externalConsole: false`、lldb `terminal: 'integrated'`、debugpy `console: 'integratedTerminal'`
   - `internalConsole` → `externalConsole: false`、`terminal: 'console'`、`console: 'internalConsole'`
   - `newExternalWindow` → `externalConsole: true`、`terminal: 'external'`、`console: 'externalTerminal'`
@@ -96,16 +96,16 @@
 
 | 设置项 | 类型 | 默认 | 作用 |
 | --- | --- | --- | --- |
-| `cpRunner.compilers.gppPath` | string | `g++` | C++ 编译器路径或命令名 |
-| `cpRunner.compilers.gccPath` | string | `gcc` | C 编译器路径或命令名 |
-| `cpRunner.compilers.pythonPath` | string | `python` | Python 解释器；非 Windows 且保持默认时使用 `python3` |
-| `cpRunner.standard.cpp` | enum | `cpp17` | C++ 标准（`cpp11`/`cpp17`/`cpp20`/`cpp23`） |
-| `cpRunner.standard.c` | enum | `c11` | C 标准（`c11`/`c17`） |
-| `cpRunner.args.cpp` / `args.c` / `args.python` | string[] | `[]` | 追加的编译/解释器参数 |
-| `cpRunner.run.externalConsole` | boolean | `false` | Windows 上用独立控制台窗口运行程序 |
-| `cpRunner.run.saveBeforeRun` | boolean | `true` | 运行或调试前自动保存当前文件 |
-| `cpRunner.debug.console` | enum | `integratedTerminal` | 调试控制台类型 |
-| `cpRunner.storage.workspaceOnly` | boolean | `true` | 运行缓存是否放工作区根目录；为 `false` 时落在源文件目录 |
+| `stdinBox.compilers.gppPath` | string | `g++` | C++ 编译器路径或命令名 |
+| `stdinBox.compilers.gccPath` | string | `gcc` | C 编译器路径或命令名 |
+| `stdinBox.compilers.pythonPath` | string | `python` | Python 解释器；非 Windows 且保持默认时使用 `python3` |
+| `stdinBox.standard.cpp` | enum | `cpp17` | C++ 标准（`cpp11`/`cpp17`/`cpp20`/`cpp23`） |
+| `stdinBox.standard.c` | enum | `c11` | C 标准（`c11`/`c17`） |
+| `stdinBox.args.cpp` / `args.c` / `args.python` | string[] | `[]` | 追加的编译/解释器参数 |
+| `stdinBox.run.externalConsole` | boolean | `false` | Windows 上用独立控制台窗口运行程序 |
+| `stdinBox.run.saveBeforeRun` | boolean | `true` | 运行或调试前自动保存当前文件 |
+| `stdinBox.debug.console` | enum | `integratedTerminal` | 调试控制台类型 |
+| `stdinBox.storage.workspaceOnly` | boolean | `true` | 运行缓存是否放工作区根目录；为 `false` 时落在源文件目录 |
 
 ## 7. 安全说明
 

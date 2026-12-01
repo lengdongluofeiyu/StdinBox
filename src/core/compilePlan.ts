@@ -188,8 +188,8 @@ export function createCompilePlan(
   const stdinPath = path.join(outputBase, `${stem}.stdin.txt`);
 
   if (language === 'python') {
-    const pythonPath = requireExecutable(settings.pythonPath, 'cpRunner.pythonPath', 'Python');
-    const pythonArgs = normalizeExtraArgs(settings.pythonArgs, 'cpRunner.pythonArgs');
+    const pythonPath = requireExecutable(settings.pythonPath, 'stdinBox.pythonPath', 'Python');
+    const pythonArgs = normalizeExtraArgs(settings.pythonArgs, 'stdinBox.pythonArgs');
     return {
       language,
       compiler: pythonPath,
@@ -210,12 +210,12 @@ export function createCompilePlan(
   const isCpp = language === 'cpp';
   const compiler = requireExecutable(
     isCpp ? settings.gppPath : settings.gccPath,
-    isCpp ? 'cpRunner.gppPath' : 'cpRunner.gccPath',
+    isCpp ? 'stdinBox.gppPath' : 'stdinBox.gccPath',
     isCpp ? 'C++ 编译器' : 'C 编译器',
   );
   const extraArgs = normalizeExtraArgs(
     isCpp ? settings.cppArgs : settings.cArgs,
-    isCpp ? 'cpRunner.cppArgs' : 'cpRunner.cArgs',
+    isCpp ? 'stdinBox.cppArgs' : 'stdinBox.cArgs',
   );
 
   const absoluteSource = path.resolve(sourcePath);

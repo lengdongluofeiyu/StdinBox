@@ -1,6 +1,6 @@
 # 参与贡献
 
-感谢关注「竞赛输入助手 · CP Input Runner」。本文说明本地开发、验证与提交约定。
+感谢关注「StdinBox · 竞赛输入盒子」。本文说明本地开发、验证与提交约定。
 
 ## 环境准备
 
@@ -49,7 +49,7 @@ npm test
 - **不要提交生成物**：`node_modules/`、`dist/`、`*.vsix` 都已在 `.gitignore` 中，保持这样。仓库里只保留源码、配置与文档。
 - 只 `git add` 你实际改动的文件，不要用 `git add -A` 把别人的在途改动带进来。
 - 提交信息简洁说明意图，例如：
-  - `feat: 支持 cpRunner.args.python`
+  - `feat: 支持 stdinBox.args.python`
   - `fix: Windows 路径含空格时启动失败`
   - `docs: add installation and usage guide`
 
@@ -69,7 +69,7 @@ npm test
 
 - 操作系统与 VS Code 版本、扩展版本。
 - 复现用的最小源文件与输入内容。
-- 相关设置（`cpRunner.*`）的实际值，注意隐去个人路径。
+- 相关设置（`stdinBox.*`）的实际值，注意隐去个人路径。
 - 终端或调试控制台的完整输出。
 
 ## 许可

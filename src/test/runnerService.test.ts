@@ -228,8 +228,8 @@ test('readCompilerSettings 使用配置路径并去掉首尾空白', () => {
   resetState();
   const gpp = path.join(WORK, 'mingw', 'g++.exe');
   const python = path.join(WORK, 'Python311', 'python.exe');
-  setSetting('cpRunner.compilers.gppPath', `  ${gpp}  `);
-  setSetting('cpRunner.compilers.pythonPath', ` ${python} `);
+  setSetting('stdinBox.compilers.gppPath', `  ${gpp}  `);
+  setSetting('stdinBox.compilers.pythonPath', ` ${python} `);
   const settings = readCompilerSettings(fakeDocument(SOURCE, 'cpp'));
   assert.equal(settings.gppPath, gpp);
   assert.equal(settings.pythonPath, python);
@@ -237,16 +237,16 @@ test('readCompilerSettings 使用配置路径并去掉首尾空白', () => {
 
 test('readCompilerSettings 忽略空白路径并回退默认值', () => {
   resetState();
-  setSetting('cpRunner.compilers.gccPath', '   ');
+  setSetting('stdinBox.compilers.gccPath', '   ');
   const settings = readCompilerSettings(fakeDocument(path.join(WORK, 'a.c'), 'c'));
   assert.equal(settings.gccPath, 'gcc');
 });
 
 test('readCompilerSettings 过滤非字符串参数与空项', () => {
   resetState();
-  setSetting('cpRunner.args.cpp', ['-Wall', '  -O2  ', '', 42, null, '-Wextra']);
-  setSetting('cpRunner.args.c', '-Wall');
-  setSetting('cpRunner.args.python', ['-u']);
+  setSetting('stdinBox.args.cpp', ['-Wall', '  -O2  ', '', 42, null, '-Wextra']);
+  setSetting('stdinBox.args.c', '-Wall');
+  setSetting('stdinBox.args.python', ['-u']);
   const settings = readCompilerSettings(fakeDocument(SOURCE, 'cpp'));
   assert.deepEqual(settings.cppArgs, ['-Wall', '-O2', '-Wextra']);
   assert.deepEqual(settings.cArgs, []);
@@ -255,7 +255,7 @@ test('readCompilerSettings 过滤非字符串参数与空项', () => {
 
 test('readCompilerSettings 在非 Windows 上把默认 python 换成 python3', () => {
   resetState();
-  setSetting('cpRunner.compilers.pythonPath', 'python');
+  setSetting('stdinBox.compilers.pythonPath', 'python');
   const settings = readCompilerSettings(fakeDocument(path.join(WORK, 'a.py'), 'python'));
   assert.equal(settings.pythonPath, process.platform === 'win32' ? 'python' : 'python3');
 });
@@ -271,8 +271,8 @@ test('readChoice 原样返回显式选择', () => {
 
 test('readChoice 在 auto 下按扩展名取配置的标准', () => {
   resetState();
-  setSetting('cpRunner.standard.cpp', 'cpp20');
-  setSetting('cpRunner.standard.c', 'c17');
+  setSetting('stdinBox.standard.cpp', 'cpp20');
+  setSetting('stdinBox.standard.c', 'c17');
 
   assert.equal(readChoice(fakeDocument(SOURCE, 'cpp'), 'auto'), 'cpp20');
   assert.equal(readChoice(fakeDocument(path.join(WORK, 'a.c'), 'c'), 'auto'), 'c17');
@@ -287,8 +287,8 @@ test('readChoice 在 auto 且扩展名未知时回退 auto', () => {
 
 test('readChoice 对非法标准值回退默认标准', () => {
   resetState();
-  setSetting('cpRunner.standard.cpp', 'cpp99');
-  setSetting('cpRunner.standard.c', 'c99');
+  setSetting('stdinBox.standard.cpp', 'cpp99');
+  setSetting('stdinBox.standard.c', 'c99');
   assert.equal(readChoice(fakeDocument(SOURCE, 'cpp'), 'auto'), 'cpp17');
   assert.equal(readChoice(fakeDocument(path.join(WORK, 'a.c'), 'c'), 'auto'), 'c11');
 });
@@ -337,7 +337,7 @@ test('getWorkspaceRoot 在没有工作区时返回 undefined', () => {
 test('getWorkspaceRoot 在 storage.workspaceOnly 为 false 时返回 undefined', () => {
   resetState();
   state.workspaceFolderPath = WORK;
-  setSetting('cpRunner.storage.workspaceOnly', false);
+  setSetting('stdinBox.storage.workspaceOnly', false);
   const service = new RunnerService({ extensionPath: WORK }, fakeOutput(), '0.2.0');
   assert.equal(service.getWorkspaceRoot(fakeDocument(SOURCE, 'cpp')), undefined);
 });
@@ -437,17 +437,17 @@ test('resolveTerminalShell 在非 Windows 未配置时使用 posix 且不覆盖 
 });
 
 test('terminalTitle 在拿到版本号时把版本写进终端名', () => {
-  assert.equal(terminalTitle('a.cpp', '0.2.0'), 'CP Runner v0.2.0 · a.cpp');
+  assert.equal(terminalTitle('a.cpp', '0.2.0'), 'StdinBox v0.2.0 · a.cpp');
   // 首尾空白不参与拼接。
-  assert.equal(terminalTitle('a.py', ' 0.2.0 '), 'CP Runner v0.2.0 · a.py');
+  assert.equal(terminalTitle('a.py', ' 0.2.0 '), 'StdinBox v0.2.0 · a.py');
 });
 
 test('terminalTitle 在版本号缺失时退化为原格式，绝不出现 vundefined', () => {
   for (const version of ['', '   ']) {
-    assert.equal(terminalTitle('a.cpp', version), 'CP Runner · a.cpp');
+    assert.equal(terminalTitle('a.cpp', version), 'StdinBox · a.cpp');
   }
   const title = terminalTitle('a.cpp', undefined as unknown as string);
-  assert.equal(title, 'CP Runner · a.cpp');
+  assert.equal(title, 'StdinBox · a.cpp');
   assert.ok(!title.includes('undefined'));
 });
 
@@ -590,7 +590,7 @@ test('launch 在 Windows 上 utf8Console=true 时首次创建先发 chcp 65001 >
     return;
   }
   resetState();
-  setSetting('cpRunner.run.utf8Console', true);
+  setSetting('stdinBox.run.utf8Console', true);
   const service = newService();
   await service.launch(fakePlan(), undefined);
 
@@ -605,7 +605,7 @@ test('launch 在 Windows 上 utf8Console=false 时不发 chcp', async () => {
     return;
   }
   resetState();
-  setSetting('cpRunner.run.utf8Console', false);
+  setSetting('stdinBox.run.utf8Console', false);
   const service = newService();
   await service.launch(fakePlan(), undefined);
 
@@ -620,7 +620,7 @@ test('launch 在 Windows 上复用终端时不重复发送 chcp', async () => {
     return;
   }
   resetState();
-  setSetting('cpRunner.run.utf8Console', true);
+  setSetting('stdinBox.run.utf8Console', true);
   const service = newService();
   await service.launch(fakePlan(), undefined);
   await service.launch(fakePlan(), undefined);

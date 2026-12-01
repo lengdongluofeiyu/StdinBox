@@ -114,7 +114,7 @@ function isCStandard(value: string): value is LanguageChoice {
  * 决定传给 {@link createCompilePlan} 的语言/标准选择。
  *
  * `auto` 时先按扩展名与 VS Code 语言模式解析出实际语言，再取
- * `cpRunner.standard.cpp` / `cpRunner.standard.c` 里的具体标准，
+ * `stdinBox.standard.cpp` / `stdinBox.standard.c` 里的具体标准，
  * 这样编译器参数才会跟随用户设置，而不是落回 core 层的固定默认值。
  * 显式选择（cpp11 / c11 / python…）原样返回。
  */
@@ -131,7 +131,7 @@ export function readChoice(document: vscode.TextDocument, stateChoice: LanguageC
     return 'python';
   }
 
-  const configuration = vscode.workspace.getConfiguration('cpRunner', document.uri);
+  const configuration = vscode.workspace.getConfiguration('stdinBox', document.uri);
   if (resolved === 'cpp') {
     const configured = configuration.get<string>('standard.cpp', DEFAULT_CPP_STANDARD);
     const standard = typeof configured === 'string' ? configured.trim() : '';
@@ -179,7 +179,7 @@ function readArgumentList(configuration: vscode.WorkspaceConfiguration, section:
  * - 参数数组只保留字符串项，去掉首尾空白与空项，避免把 `""` 传给编译器。
  */
 export function readCompilerSettings(document: vscode.TextDocument): CompilerSettings {
-  const configuration = vscode.workspace.getConfiguration('cpRunner', document.uri);
+  const configuration = vscode.workspace.getConfiguration('stdinBox', document.uri);
 
   const gppPath = firstNonEmpty(configuration.get<string>('compilers.gppPath', 'g++'), 'g++');
   const gccPath = firstNonEmpty(configuration.get<string>('compilers.gccPath', 'gcc'), 'gcc');
@@ -335,14 +335,14 @@ export function buildRunCommand(
 }
 
 /** 程序结束后终端里打印的退出码提示前缀（cmd / posix 共用同一句中文）。 */
-export const EXIT_CODE_LABEL = '[CP Runner] 程序结束，退出码';
+export const EXIT_CODE_LABEL = '[StdinBox] 程序结束，退出码';
 
 /** 非零退出码时的中文解释：帮助用户区分"崩溃"与"正常结束但没输出"。 */
 export const NONZERO_EXIT_HINT =
-  '[CP Runner] 非零退出码说明程序异常结束（崩溃/数组越界/栈溢出/除零等），请检查逻辑。';
+  '[StdinBox] 非零退出码说明程序异常结束（崩溃/数组越界/栈溢出/除零等），请检查逻辑。';
 
-/** 保存退出码的临时变量名；cmd 用 `%CP_EXIT%`，posix 用 `$CP_EXIT`。 */
-const EXIT_VAR = 'CP_EXIT';
+/** 保存退出码的临时变量名；cmd 用 `%STDINBOX_EXIT%`，posix 用 `$STDINBOX_EXIT`。 */
+const EXIT_VAR = 'STDINBOX_EXIT';
 
 /**
  * 生成"运行程序 + 报告退出码"的终端命令序列（按顺序逐条 sendText）。
@@ -351,7 +351,7 @@ const EXIT_VAR = 'CP_EXIT';
  * - cmd 的 `%ERRORLEVEL%` 是**解析时**展开的。写在同一行 `a.exe & echo %ERRORLEVEL%`
  *   会在整行解析阶段就替换成上一条命令的退出码，拿不到本次程序的退出码。
  *   交互式 cmd 每次读取一行才解析执行，所以"程序一条、读退出码一条"才能读对。
- * - 读取退出码后先存进 `CP_EXIT`：后面的 `echo` 自己会把 `%ERRORLEVEL%` 重置为 0，
+ * - 读取退出码后先存进 `STDINBOX_EXIT`：后面的 `echo` 自己会把 `%ERRORLEVEL%` 重置为 0，
  *   不存变量的话第二句 `if` 永远看不到真实退出码。
  * - posix 同理：`$?` 必须紧跟在程序之后那一行，先存变量再输出。
  *
@@ -479,7 +479,7 @@ export function resolveTerminalShell(platform: NodeJS.Platform = process.platfor
 /**
  * 是否需要在 Windows 集成终端里先切到 UTF-8 代码页（`chcp 65001 >nul`）。
  *
- * 只在 Windows（win32）且设置 `cpRunner.run.utf8Console` 为真时返回 true。
+ * 只在 Windows（win32）且设置 `stdinBox.run.utf8Console` 为真时返回 true。
  * 抽成纯函数，便于在纯 Node（`node --test`）下验证平台与设置的组合，
  * 不涉及 VS Code API，也不读取真实环境。
  */
@@ -492,11 +492,11 @@ export function shouldUseUtf8Console(platform: NodeJS.Platform, settingEnabled: 
  *
  * 带版本号是为了让用户一眼确认实际安装的是哪一版扩展（同名同版本的 VSIX
  * 不会被 `code --install-extension` 覆盖，装错版本是常见故障）；
- * 版本号取不到时退化为 `CP Runner · <文件名>`，绝不出现 `vundefined`。
+ * 版本号取不到时退化为 `StdinBox · <文件名>`，绝不出现 `vundefined`。
  */
 export function terminalTitle(displayName: string, extensionVersion: string): string {
   const version = typeof extensionVersion === 'string' ? extensionVersion.trim() : '';
-  return version.length > 0 ? `CP Runner v${version} · ${displayName}` : `CP Runner · ${displayName}`;
+  return version.length > 0 ? `StdinBox v${version} · ${displayName}` : `StdinBox · ${displayName}`;
 }
 
 export class RunnerService {
@@ -526,7 +526,7 @@ export class RunnerService {
         this.runTerminal = undefined;
       }
     });
-    this.diagnostics = vscode.languages.createDiagnosticCollection('cp-runner');
+    this.diagnostics = vscode.languages.createDiagnosticCollection('stdinbox');
   }
 
   /**
@@ -578,7 +578,7 @@ export class RunnerService {
     }
     if (plan === null) {
       this.reportError(
-        `无法为 ${fileName} 生成运行计划，请检查 cpRunner.standard.* 与 cpRunner.compilers.* 设置。`
+        `无法为 ${fileName} 生成运行计划，请检查 stdinBox.standard.* 与 stdinBox.compilers.* 设置。`
       );
       return null;
     }
@@ -621,7 +621,7 @@ export class RunnerService {
     } catch (error) {
       const message = `无法创建输出目录 ${programDirectory}：${errorText(error)}`;
       this.reportError(message);
-      void vscode.window.showErrorMessage(`CP Runner：${message}`);
+      void vscode.window.showErrorMessage(`StdinBox：${message}`);
       return false;
     }
 
@@ -644,12 +644,12 @@ export class RunnerService {
     if (result.error !== undefined) {
       const code = (result.error as NodeJS.ErrnoException).code;
       const failure = code === 'ENOENT'
-        ? `未找到编译器“${plan.compiler}”，请在设置 cpRunner.compilers.gppPath / gccPath 中配置完整路径。`
+        ? `未找到编译器“${plan.compiler}”，请在设置 stdinBox.compilers.gppPath / gccPath 中配置完整路径。`
         : `编译进程出错：${errorText(result.error)}`;
       this.reportError(failure);
       await this.showCompileErrorInTerminal(compilerOutput.length > 0 ? compilerOutput : failure, plan);
       this.publishDiagnostics(compilerOutput, cwd);
-      void vscode.window.showErrorMessage('CP Runner 编译失败，错误已显示在终端。');
+      void vscode.window.showErrorMessage('StdinBox 编译失败，错误已显示在终端。');
       return false;
     }
 
@@ -659,7 +659,7 @@ export class RunnerService {
       this.reportError(`编译失败（${reason}），编译器输出见上方与终端。`);
       await this.showCompileErrorInTerminal(compilerOutput, plan);
       this.publishDiagnostics(compilerOutput, cwd);
-      void vscode.window.showErrorMessage('CP Runner 编译失败，错误已显示在终端。');
+      void vscode.window.showErrorMessage('StdinBox 编译失败，错误已显示在终端。');
       return false;
     }
 
@@ -715,8 +715,8 @@ export class RunnerService {
     terminal.sendText(shell.shellKind === 'posix' ? 'echo ""' : 'echo.', true);
     terminal.sendText(
       shell.shellKind === 'posix'
-        ? 'echo "[CP Runner] 编译失败，请修正后重新运行。"'
-        : 'echo [CP Runner] 编译失败，请修正后重新运行。',
+        ? 'echo "[StdinBox] 编译失败，请修正后重新运行。"'
+        : 'echo [StdinBox] 编译失败，请修正后重新运行。',
       true
     );
     this.output.appendLine(`[编译] 错误已写入终端：${errorFile}`);
@@ -829,7 +829,7 @@ export class RunnerService {
     }
     this.output.appendLine('[运行] 已调用 sendText');
     // 校验终端真实标签名：terminal.name 是 VS Code 实际采用的名称。
-    // 若这里不是 "CP Runner v<版本> · <文件名>"，说明 shell 进程替换了标签名，
+    // 若这里不是 "StdinBox v<版本> · <文件名>"，说明 shell 进程替换了标签名，
     // 那正是"终端一片空白"的线索；终端总数用于确认是否新建了终端而非复用了旧的。
     this.output.appendLine(
       `[运行] 终端就绪，name=${terminal.name}，当前终端总数=${vscode.window.terminals.length}`
@@ -847,7 +847,7 @@ export class RunnerService {
       const preparation = await this.prepare(document, state, workspaceRoot);
       if (preparation === null) {
         void vscode.window.showErrorMessage(
-          'CP Runner：无法准备运行，请查看“CP Runner”输出面板中的详细错误。'
+          'StdinBox：无法准备运行，请查看“StdinBox”输出面板中的详细错误。'
         );
         return false;
       }
@@ -862,7 +862,7 @@ export class RunnerService {
     } catch (error) {
       const message = errorText(error);
       this.reportError(`运行失败：${message}`);
-      void vscode.window.showErrorMessage(`CP Runner 运行失败：${message}`);
+      void vscode.window.showErrorMessage(`StdinBox 运行失败：${message}`);
       return false;
     }
   }
@@ -870,14 +870,14 @@ export class RunnerService {
   /**
    * 运行/调试的工作区根目录。
    *
-   * `cpRunner.storage.workspaceOnly` 为 false 时返回 undefined，让 core 层把构建产物放在源文件目录；
+   * `stdinBox.storage.workspaceOnly` 为 false 时返回 undefined，让 core 层把构建产物放在源文件目录；
    * 单文件（未打开文件夹）场景同样返回 undefined。
    */
   public getWorkspaceRoot(document: vscode.TextDocument): string | undefined {
     if (document.uri.scheme !== 'file') {
       return undefined;
     }
-    const configuration = vscode.workspace.getConfiguration('cpRunner', document.uri);
+    const configuration = vscode.workspace.getConfiguration('stdinBox', document.uri);
     const workspaceOnly = configuration.get<boolean>('storage.workspaceOnly', true);
     if (workspaceOnly === false) {
       return undefined;
@@ -889,12 +889,12 @@ export class RunnerService {
     if (process.platform !== 'win32') {
       return false;
     }
-    return vscode.workspace.getConfiguration('cpRunner').get<boolean>('run.externalConsole', false) === true;
+    return vscode.workspace.getConfiguration('stdinBox').get<boolean>('run.externalConsole', false) === true;
   }
 
-  /** 读取 `cpRunner.run.utf8Console` 设置，用纯函数判定是否发送 chcp。 */
+  /** 读取 `stdinBox.run.utf8Console` 设置，用纯函数判定是否发送 chcp。 */
   private useUtf8Console(): boolean {
-    const enabled = vscode.workspace.getConfiguration('cpRunner').get<boolean>('run.utf8Console', true) === true;
+    const enabled = vscode.workspace.getConfiguration('stdinBox').get<boolean>('run.utf8Console', true) === true;
     return shouldUseUtf8Console(process.platform, enabled);
   }
 

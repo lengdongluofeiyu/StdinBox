@@ -1,8 +1,8 @@
-# 竞赛输入助手 · CP Input Runner
+# StdinBox · 竞赛输入盒子
 
 给算法竞赛选手和机试学生用的 VS Code 扩展：在独立的「竞赛助手」视图里固定一块**标准输入面板**，输入按代码文件独立保存，运行或调试当前文件时自动把这段输入喂给程序的 stdin。不用再手写 `freopen`、不用反复开终端粘贴样例、不用为每道题准备一个 `input.txt`。
 
-发布名 `lengdongluofeiyu.cp-input-runner`，当前版本 `0.4.2`。
+发布名 `lengdongluofeiyu.stdinbox`，当前版本 `0.6.0`。
 
 ## 功能
 
@@ -14,9 +14,9 @@
 - **语言与标准可选**：自动检测，或手动指定 C++11/17/20/23、C11/17、Python。
 - **断点调试**：复用同一份输入，在源文件行号旁打断点后直接调试。C/C++ 优先用 cpptools，未安装时回退 CodeLLDB；Python 用 debugpy。
 - **工具链路径可配**：`g++`、`gcc`、`python` 都可以填完整路径，适合 Windows 上装了多个 MinGW / 多个 Python 的情况。
-- **额外编译参数**：`cpRunner.args.*` 以数组形式追加，每个参数是独立元素，例如 `-Wall`、`-Wextra` 写成两项。
+- **额外编译参数**：`stdinBox.args.*` 以数组形式追加，每个参数是独立元素，例如 `-Wall`、`-Wextra` 写成两项。
 - **面板内直接改编译选项**：输入框下方的「编译」一行可以直接选栈大小（默认 / 16 / 64 / 256 MB，Windows 上对应 `-Wl,--stack`），并在输入框里写额外编译参数（如 `-O2 -Wextra`，回车或失焦即保存），不用跳转到 VS Code 设置页。
-- **Windows 独立黑窗**：`cpRunner.run.externalConsole` 打开后改用独立控制台窗口运行，方便交互式程序。
+- **Windows 独立黑窗**：`stdinBox.run.externalConsole` 打开后改用独立控制台窗口运行，方便交互式程序。
 - **无网络**：不会把输入内容或代码发送到任何网络服务。
 
 ## 安装前置
@@ -24,7 +24,7 @@
 | 依赖 | 说明 |
 | --- | --- |
 | VS Code | `>= 1.85` |
-| C/C++ | `g++`（C++）、`gcc`（C）可执行文件，需在 `PATH` 中或通过 `cpRunner.compilers.*Path` 指定 |
+| C/C++ | `g++`（C++）、`gcc`（C）可执行文件，需在 `PATH` 中或通过 `stdinBox.compilers.*Path` 指定 |
 | Python | `python` 可执行文件（非 Windows 平台默认 `python3`），同上 |
 | C/C++ 调试 | 调试扩展 `ms-vscode.cpptools`，未安装时回退 `vadimcn.vscode-lldb`（CodeLLDB） |
 | Python 调试 | 调试扩展 `ms-python.debugpy` |
@@ -48,7 +48,7 @@ npm run compile
 
 ```bash
 npm run package
-code --install-extension cp-input-runner-0.5.1.vsix
+code --install-extension stdinbox-0.6.0.vsix
 ```
 
 ## 使用步骤
@@ -64,7 +64,7 @@ code --install-extension cp-input-runner-0.5.1.vsix
 
 - **编辑器顶部 CodeLens**：C/C++/Python 源文件顶部会显示运行 / 调试入口，点一下即可。
 - **编辑器标题栏**：C/C++/Python 文件的标题栏右侧有运行与调试图标按钮。
-- **命令面板**（`Ctrl+Shift+P`）：`CP Runner: 运行当前文件`、`CP Runner: 调试当前文件`、`CP Runner: 清空当前题目输入`、`CP Runner: 打开题目输入`、`CP Runner: 打开绑定代码`、`CP Runner: 打开设置`。
+- **命令面板**（`Ctrl+Shift+P`）：`StdinBox: 运行当前文件`、`StdinBox: 调试当前文件`、`StdinBox: 清空当前题目输入`、`StdinBox: 打开题目输入`、`StdinBox: 打开绑定代码`、`StdinBox: 打开设置`。
 - **视图标题栏**：打开题目输入面板、清空输入。
 
 > 快捷键在输入面板获得焦点时生效，避免和编辑器自身的按键冲突。
@@ -74,30 +74,30 @@ code --install-extension cp-input-runner-0.5.1.vsix
 - 切换编辑器文件时，面板自动切换到该文件绑定的输入，各文件互不影响。
 - 在面板里打字即自动保存，无需手动保存；文件重命名或移动后，原输入会跟到新路径上（新路径已有输入时保留新路径的内容，不覆盖）。
 - 输入存放在 VS Code 的**工作区状态**（`workspaceState`）里。有工作区时它属于该工作区；用空窗口打开的单个文件依赖 VS Code 自身的空窗口存储，**不保证跨会话永久保留**。重要输入请另外留存一份。
-- 运行缓存与注入用的输入文件默认写在 `<workspace>/.vsc-runner/`；把 `cpRunner.storage.workspaceOnly` 设为 `false`，或当前没有工作区时，写在源文件所在目录旁。这是运行期产物，可以随时删除。
+- 运行缓存与注入用的输入文件默认写在 `<workspace>/.vsc-runner/`；把 `stdinBox.storage.workspaceOnly` 设为 `false`，或当前没有工作区时，写在源文件所在目录旁。这是运行期产物，可以随时删除。
 - 建议把 `.vsc-runner/` 加入竞赛项目的忽略列表（`.gitignore`），避免把编译产物提交进仓库。
 - 输入只在本机流转，不会发送到网络。
 
 ## 配置
 
-所有设置都在 `cpRunner.*` 下，可在「设置」里搜索 `cpRunner`，或直接编辑 `settings.json`。
+所有设置都在 `stdinBox.*` 下，可在「设置」里搜索 `stdinBox`，或直接编辑 `settings.json`。
 
 | 设置项 | 类型 | 默认值 | 说明 |
 | --- | --- | --- | --- |
-| `cpRunner.compilers.gppPath` | string | `g++` | C++ 编译器完整路径或命令名 |
-| `cpRunner.compilers.gccPath` | string | `gcc` | C 编译器完整路径或命令名 |
-| `cpRunner.compilers.pythonPath` | string | `python` | Python 解释器完整路径或命令名 |
-| `cpRunner.standard.cpp` | enum | `cpp17` | `cpp11` / `cpp17` / `cpp20` / `cpp23`，对应 `-std=c++NN` |
-| `cpRunner.standard.c` | enum | `c11` | `c11` / `c17`，对应 `-std=cNN` |
-| `cpRunner.args.cpp` | string[] | `[]` | 编译 C++ 时追加的额外参数 |
-| `cpRunner.args.c` | string[] | `[]` | 编译 C 时追加的额外参数 |
-| `cpRunner.args.python` | string[] | `[]` | 运行 Python 时追加给解释器的参数 |
-| `cpRunner.run.externalConsole` | boolean | `false` | 仅 Windows 生效，用独立控制台窗口运行 |
-| `cpRunner.run.utf8Console` | boolean | `true` | 仅 Windows 生效，集成终端先 `chcp 65001` 再输出，避免中文乱码；GBK 源码乱码时可关闭 |
-| `cpRunner.storage.workspaceOnly` | boolean | `true` | `true` = 运行缓存放当前工作区根目录的 `.vsc-runner/`；`false` = 放源文件所在目录旁 |
-| `cpRunner.run.saveBeforeRun` | boolean | `true` | 运行或调试前自动保存当前文件 |
-| `cpRunner.run.stackSizeMB` | number | `0` | 仅 Windows + C/C++ 生效：编译时用 `-Wl,--stack` 把栈设为指定 MB（0 = 编译器默认，通常 1MB；上限 512）。深递归建议 `64`。可直接在输入面板的「编译」一行里修改 |
-| `cpRunner.debug.console` | enum | `integratedTerminal` | `integratedTerminal` / `internalConsole` / `newExternalWindow` |
+| `stdinBox.compilers.gppPath` | string | `g++` | C++ 编译器完整路径或命令名 |
+| `stdinBox.compilers.gccPath` | string | `gcc` | C 编译器完整路径或命令名 |
+| `stdinBox.compilers.pythonPath` | string | `python` | Python 解释器完整路径或命令名 |
+| `stdinBox.standard.cpp` | enum | `cpp17` | `cpp11` / `cpp17` / `cpp20` / `cpp23`，对应 `-std=c++NN` |
+| `stdinBox.standard.c` | enum | `c11` | `c11` / `c17`，对应 `-std=cNN` |
+| `stdinBox.args.cpp` | string[] | `[]` | 编译 C++ 时追加的额外参数 |
+| `stdinBox.args.c` | string[] | `[]` | 编译 C 时追加的额外参数 |
+| `stdinBox.args.python` | string[] | `[]` | 运行 Python 时追加给解释器的参数 |
+| `stdinBox.run.externalConsole` | boolean | `false` | 仅 Windows 生效，用独立控制台窗口运行 |
+| `stdinBox.run.utf8Console` | boolean | `true` | 仅 Windows 生效，集成终端先 `chcp 65001` 再输出，避免中文乱码；GBK 源码乱码时可关闭 |
+| `stdinBox.storage.workspaceOnly` | boolean | `true` | `true` = 运行缓存放当前工作区根目录的 `.vsc-runner/`；`false` = 放源文件所在目录旁 |
+| `stdinBox.run.saveBeforeRun` | boolean | `true` | 运行或调试前自动保存当前文件 |
+| `stdinBox.run.stackSizeMB` | number | `0` | 仅 Windows + C/C++ 生效：编译时用 `-Wl,--stack` 把栈设为指定 MB（0 = 编译器默认，通常 1MB；上限 512）。深递归建议 `64`。可直接在输入面板的「编译」一行里修改 |
+| `stdinBox.debug.console` | enum | `integratedTerminal` | `integratedTerminal` / `internalConsole` / `newExternalWindow` |
 
 ### 示例 settings.json
 
@@ -105,16 +105,16 @@ Windows 路径含空格时，JSON 里用双反斜杠或正斜杠都可以：
 
 ```json
 {
-  "cpRunner.compilers.gppPath": "C:\\Program Files\\mingw64\\bin\\g++.exe",
-  "cpRunner.compilers.gccPath": "C:/Program Files/mingw64/bin/gcc.exe",
-  "cpRunner.compilers.pythonPath": "C:\\Users\\me\\AppData\\Local\\Programs\\Python\\311\\python.exe",
-  "cpRunner.standard.cpp": "cpp17",
-  "cpRunner.args.cpp": ["-Wall", "-Wextra"],
-  "cpRunner.storage.workspaceOnly": true,
-  "cpRunner.run.saveBeforeRun": true,
-  "cpRunner.run.externalConsole": false,
-  "cpRunner.run.utf8Console": true,
-  "cpRunner.debug.console": "integratedTerminal"
+  "stdinBox.compilers.gppPath": "C:\\Program Files\\mingw64\\bin\\g++.exe",
+  "stdinBox.compilers.gccPath": "C:/Program Files/mingw64/bin/gcc.exe",
+  "stdinBox.compilers.pythonPath": "C:\\Users\\me\\AppData\\Local\\Programs\\Python\\311\\python.exe",
+  "stdinBox.standard.cpp": "cpp17",
+  "stdinBox.args.cpp": ["-Wall", "-Wextra"],
+  "stdinBox.storage.workspaceOnly": true,
+  "stdinBox.run.saveBeforeRun": true,
+  "stdinBox.run.externalConsole": false,
+  "stdinBox.run.utf8Console": true,
+  "stdinBox.debug.console": "integratedTerminal"
 }
 ```
 
@@ -122,7 +122,7 @@ Windows 路径含空格时，JSON 里用双反斜杠或正斜杠都可以：
 
 ### 关于 `python` 命令
 
-Windows 上 `python` 有时会被 Microsoft Store 的应用执行别名截获，运行后没有任何输出或直接弹出商店页面。遇到这种情况，把 `cpRunner.compilers.pythonPath` 填成解释器的完整路径（`python.exe` 的实际位置）即可绕开。
+Windows 上 `python` 有时会被 Microsoft Store 的应用执行别名截获，运行后没有任何输出或直接弹出商店页面。遇到这种情况，把 `stdinBox.compilers.pythonPath` 填成解释器的完整路径（`python.exe` 的实际位置）即可绕开。
 
 非 Windows 平台（Linux / macOS）把 `pythonPath` 留为默认值时，实际使用的是 `python3`；要指定别的解释器（例如虚拟环境里的），填完整路径即可。
 
@@ -138,29 +138,29 @@ Windows 上 `python` 有时会被 Microsoft Store 的应用执行别名截获，
 - 两种调试器注入 stdin 的方式不同，扩展已按各自约定生成：
   - cpptools：调试参数里用 `['<', stdinPath]` 把面板输入重定向到 stdin。
   - CodeLLDB：用 `stdio` 输入路径（`stdio: [stdinPath, null, null]`）接入同一份输入。
-- `cpRunner.debug.console` 设为 `internalConsole` 时，cpptools 的自动 stdin 重定向能力可能受限（调试控制台不是真正的终端）；需要交互式输入时建议用 `integratedTerminal`。
+- `stdinBox.debug.console` 设为 `internalConsole` 时，cpptools 的自动 stdin 重定向能力可能受限（调试控制台不是真正的终端）；需要交互式输入时建议用 `integratedTerminal`。
 
 ### Python
 
 - 调试通过一个 wrapper 先设置 `sys.stdin`，再用 `runpy` 执行源文件，因此断点能命中原源文件的对应行。
-- 若 `cpRunner.debug.console` 设为 `internalConsole` 时无法交互输入，改回 `integratedTerminal`。
+- 若 `stdinBox.debug.console` 设为 `internalConsole` 时无法交互输入，改回 `integratedTerminal`。
 
 ### 外部控制台
 
-`cpRunner.run.externalConsole` 仅 Windows 生效，用来打开独立的控制台窗口；其他平台忽略此设置。
+`stdinBox.run.externalConsole` 仅 Windows 生效，用来打开独立的控制台窗口；其他平台忽略此设置。
 
 ## 故障排除
 
 | 现象 | 可能原因与处理 |
 | --- | --- |
-| 报 `ENOENT` 或 `g++: not recognized` / `不是内部或外部命令` | 编译器不在 `PATH`。把 `cpRunner.compilers.gppPath`（以及 `gccPath`）设为完整路径 |
-| Python 运行后毫无反应 | `python` 被 Windows 商店别名截获，把 `cpRunner.compilers.pythonPath` 指向真实 `python.exe` |
+| 报 `ENOENT` 或 `g++: not recognized` / `不是内部或外部命令` | 编译器不在 `PATH`。把 `stdinBox.compilers.gppPath`（以及 `gccPath`）设为完整路径 |
+| Python 运行后毫无反应 | `python` 被 Windows 商店别名截获，把 `stdinBox.compilers.pythonPath` 指向真实 `python.exe` |
 | 路径含空格时启动失败 | 设置里保留完整路径、用 JSON 双反斜杠或正斜杠；不要在路径前后加引号 |
 | 改了输入但程序读到的还是旧内容 | 确认面板顶部显示的路径就是当前文件；同名文件（如两个 `main.cpp`）分别绑定，注意看路径 |
-| 找不到侧边栏面板 | 点活动栏的「竞赛助手」图标，或命令面板执行 `CP Runner: 打开题目输入` |
+| 找不到侧边栏面板 | 点活动栏的「竞赛助手」图标，或命令面板执行 `StdinBox: 打开题目输入` |
 | 点调试提示找不到调试器 | C/C++ 装 `ms-vscode.cpptools`（或 `vadimcn.vscode-lldb`），Python 装 `ms-python.debugpy`；本机还要有 `gdb` / `lldb` / 可用的 Python 解释器 |
-| 中文输出乱码 | Windows 上默认先 `chcp 65001`（UTF-8）；若源码是 GBK 编码且输出中文乱码，把 `cpRunner.run.utf8Console` 设为 `false`；其他平台编码取决于本机工具链与终端 |
-| 程序没有任何输出就结束（退出码非零或直接崩溃） | 很可能是**栈溢出**：Windows 默认栈只有 1MB，深递归（线段树、DFS、快速排序等）会直接崩掉且不打印任何信息。把 `cpRunner.run.stackSizeMB` 设为 `64`（对齐常见 OJ 的 64MB 内存限制）后重新运行。注意 OJ 的 64MB 是进程总内存限制，与本地栈大小不是一回事，所以会出现「本地崩溃、OJ 通过」 |
+| 中文输出乱码 | Windows 上默认先 `chcp 65001`（UTF-8）；若源码是 GBK 编码且输出中文乱码，把 `stdinBox.run.utf8Console` 设为 `false`；其他平台编码取决于本机工具链与终端 |
+| 程序没有任何输出就结束（退出码非零或直接崩溃） | 很可能是**栈溢出**：Windows 默认栈只有 1MB，深递归（线段树、DFS、快速排序等）会直接崩掉且不打印任何信息。把 `stdinBox.run.stackSizeMB` 设为 `64`（对齐常见 OJ 的 64MB 内存限制）后重新运行。注意 OJ 的 64MB 是进程总内存限制，与本地栈大小不是一回事，所以会出现「本地崩溃、OJ 通过」 |
 
 ## 已知范围
 
@@ -172,7 +172,7 @@ Windows 上 `python` 有时会被 Microsoft Store 的应用执行别名截获，
 
 这些是后续可能的方向，当前版本不承诺。
 
-运行缓存的存放位置由 `cpRunner.storage.workspaceOnly` 决定：默认 `true` 写在当前工作区根目录的 `.vsc-runner/`，设为 `false` 时写在源文件所在目录旁。
+运行缓存的存放位置由 `stdinBox.storage.workspaceOnly` 决定：默认 `true` 写在当前工作区根目录的 `.vsc-runner/`，设为 `false` 时写在源文件所在目录旁。
 
 ## 安全
 

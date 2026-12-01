@@ -24,17 +24,17 @@ import { RunnerService } from './runner/RunnerService';
 import type { InputViewDelegate, InputViewState } from './ui/InputViewProvider';
 import { InputViewProvider } from './ui/InputViewProvider';
 
-const OUTPUT_CHANNEL_NAME = 'CP Runner';
-const SETTINGS_QUERY = '@ext:lengdongluofeiyu.cp-input-runner';
+const OUTPUT_CHANNEL_NAME = 'StdinBox';
+const SETTINGS_QUERY = '@ext:lengdongluofeiyu.stdinbox';
 const SAVE_DEBOUNCE_MS = 250;
 const UNSUPPORTED_DISPLAY_PATH = '打开 C、C++ 或 Python 文件开始';
-const BUSY_MESSAGE = 'CP Runner：正在编译或启动上一个任务，请稍候再试。';
-const NO_DOCUMENT_MESSAGE = 'CP Runner：请先打开一个 C、C++ 或 Python 文件。';
-const UNSUPPORTED_MESSAGE = 'CP Runner：当前文件不是可运行的源文件（.c / .cpp / .py）。';
-const SAVE_FIRST_MESSAGE = 'CP Runner：请先保存文件再运行（cpRunner.run.saveBeforeRun 已关闭）。';
-const SAVE_FAILED_MESSAGE = 'CP Runner：保存文件失败，已取消。';
+const BUSY_MESSAGE = 'StdinBox：正在编译或启动上一个任务，请稍候再试。';
+const NO_DOCUMENT_MESSAGE = 'StdinBox：请先打开一个 C、C++ 或 Python 文件。';
+const UNSUPPORTED_MESSAGE = 'StdinBox：当前文件不是可运行的源文件（.c / .cpp / .py）。';
+const SAVE_FIRST_MESSAGE = 'StdinBox：请先保存文件再运行（stdinBox.run.saveBeforeRun 已关闭）。';
+const SAVE_FAILED_MESSAGE = 'StdinBox：保存文件失败，已取消。';
 const CLEAR_CONFIRM = '清空';
-/** 与 package.json 中 cpRunner.run.stackSizeMB 的 maximum 保持一致。 */
+/** 与 package.json 中 stdinBox.run.stackSizeMB 的 maximum 保持一致。 */
 const MAX_STACK_SIZE_MB = 512;
 const STACK_SETTING_KEY = 'run.stackSizeMB';
 const CPP_ARGS_SETTING_KEY = 'args.cpp';
@@ -82,7 +82,7 @@ function errorText(value: unknown): string {
   return String(value);
 }
 
-class CpRunnerExtension implements InputViewDelegate {
+class StdinBoxExtension implements InputViewDelegate {
   private readonly store: FileStateStore;
   private readonly output: vscode.OutputChannel;
   private readonly runner: RunnerService;
@@ -131,12 +131,12 @@ class CpRunnerExtension implements InputViewDelegate {
       vscode.window.onDidChangeActiveTextEditor((editor) => this.onActiveEditorChanged(editor)),
       vscode.workspace.onDidRenameFiles((event) => this.onFilesRenamed(event)),
       vscode.workspace.onDidSaveTextDocument((document) => this.onDocumentSaved(document)),
-      vscode.commands.registerCommand('cpRunner.run', (arg?: unknown) => this.dispatch('run', arg)),
-      vscode.commands.registerCommand('cpRunner.debug', (arg?: unknown) => this.dispatch('debug', arg)),
-      vscode.commands.registerCommand('cpRunner.clearInput', () => this.dispatch('clear')),
-      vscode.commands.registerCommand('cpRunner.openSettings', () => this.dispatch('settings')),
-      vscode.commands.registerCommand('cpRunner.showInput', () => this.dispatch('showInput')),
-      vscode.commands.registerCommand('cpRunner.revealFile', () => this.dispatch('reveal')),
+      vscode.commands.registerCommand('stdinBox.run', (arg?: unknown) => this.dispatch('run', arg)),
+      vscode.commands.registerCommand('stdinBox.debug', (arg?: unknown) => this.dispatch('debug', arg)),
+      vscode.commands.registerCommand('stdinBox.clearInput', () => this.dispatch('clear')),
+      vscode.commands.registerCommand('stdinBox.openSettings', () => this.dispatch('settings')),
+      vscode.commands.registerCommand('stdinBox.showInput', () => this.dispatch('showInput')),
+      vscode.commands.registerCommand('stdinBox.revealFile', () => this.dispatch('reveal')),
     ];
     this.context.subscriptions.push(...disposables);
   }
@@ -280,7 +280,7 @@ class CpRunnerExtension implements InputViewDelegate {
   /**
    * 面板内直接改栈大小（不跳转设置页）。
    *
-   * 写入 `cpRunner.run.stackSizeMB`；没有工作区时 `ConfigurationTarget.Workspace` 会失败，
+   * 写入 `stdinBox.run.stackSizeMB`；没有工作区时 `ConfigurationTarget.Workspace` 会失败，
    * 这里回退到全局（用户）设置，保证单文件打开也能改。
    */
   public async setStackSize(sizeMB: number): Promise<void> {
@@ -297,7 +297,7 @@ class CpRunnerExtension implements InputViewDelegate {
     this.refresh();
   }
 
-  /** 面板内直接改额外编译参数：按空格分词后写入 `cpRunner.args.cpp`。 */
+  /** 面板内直接改额外编译参数：按空格分词后写入 `stdinBox.args.cpp`。 */
   public async setExtraArgs(raw: string): Promise<void> {
     const args = (typeof raw === 'string' ? raw : '')
       .split(/\s+/)
@@ -482,7 +482,7 @@ class CpRunnerExtension implements InputViewDelegate {
           return;
       }
     } catch (error) {
-      this.reportHostError(`命令 cpRunner.${kind} 执行失败`, error);
+      this.reportHostError(`命令 stdinBox.${kind} 执行失败`, error);
     }
   }
 
@@ -541,7 +541,7 @@ class CpRunnerExtension implements InputViewDelegate {
     this.refresh();
 
     const succeeded = await this.runner.execute(document, state, this.runner.getWorkspaceRoot(document));
-    this.status = succeeded ? '已启动，输出见集成终端' : '运行失败，详见 CP Runner 输出';
+    this.status = succeeded ? '已启动，输出见集成终端' : '运行失败，详见 StdinBox 输出';
     this.output.appendLine(`[入口] 运行 ${filePath} → ${succeeded ? '成功' : '失败'}`);
   }
 
@@ -569,22 +569,22 @@ class CpRunnerExtension implements InputViewDelegate {
 
     const preparation = await this.runner.prepare(document, state, this.runner.getWorkspaceRoot(document));
     if (!preparation) {
-      this.status = '调试准备失败，详见 CP Runner 输出';
+      this.status = '调试准备失败，详见 StdinBox 输出';
       return;
     }
     if (!(await this.runner.compile(preparation.plan))) {
-      this.status = '编译失败，详见 CP Runner 输出';
+      this.status = '编译失败，详见 StdinBox 输出';
       return;
     }
 
     const started = await this.debugService.start(preparation, state);
-    this.status = started ? '调试会话已启动' : '调试启动失败，详见 CP Runner 输出';
+    this.status = started ? '调试会话已启动' : '调试启动失败，详见 StdinBox 输出';
     this.output.appendLine(`[入口] 调试 ${filePath} → ${started ? '成功' : '失败'}`);
   }
 
   /** 保存策略：saveBeforeRun 为 true 时保存；关闭时拒绝运行脏文件，避免运行磁盘旧内容。 */
   private async prepareDocument(document: vscode.TextDocument): Promise<boolean> {
-    const configuration = vscode.workspace.getConfiguration('cpRunner', document.uri);
+    const configuration = vscode.workspace.getConfiguration('stdinBox', document.uri);
     const saveBeforeRun = configuration.get<boolean>('run.saveBeforeRun', true) !== false;
 
     if (saveBeforeRun) {
@@ -673,9 +673,9 @@ class CpRunnerExtension implements InputViewDelegate {
   }
 
   private async showInput(): Promise<void> {
-    // 容器已迁移到独立 activitybar 视图（cp-runner），聚焦它而不是资源管理器。
-    await vscode.commands.executeCommand('workbench.view.extension.cp-runner');
-    await vscode.commands.executeCommand('cpRunner.inputView.focus');
+    // 容器已迁移到独立 activitybar 视图（stdinbox），聚焦它而不是资源管理器。
+    await vscode.commands.executeCommand('workbench.view.extension.stdinbox');
+    await vscode.commands.executeCommand('stdinBox.inputView.focus');
     this.provider.reveal();
   }
 
@@ -711,34 +711,34 @@ class CpRunnerExtension implements InputViewDelegate {
   // ------------------------------------------------------------------ 辅助
 
   /**
-   * 写 `cpRunner.*` 配置：优先写工作区，失败或无工作区时回退到全局设置。
+   * 写 `stdinBox.*` 配置：优先写工作区，失败或无工作区时回退到全局设置。
    *
    * 单文件打开（没有工作区）时 `ConfigurationTarget.Workspace` 会抛错，
    * 因此必须回退，否则面板上的改动会静默失败。
    */
   private async updateSetting(key: string, value: unknown, failureMessage: string): Promise<boolean> {
     const uri = this.boundUri;
-    const configuration = vscode.workspace.getConfiguration('cpRunner', uri);
+    const configuration = vscode.workspace.getConfiguration('stdinBox', uri);
     try {
       await configuration.update(key, value, vscode.ConfigurationTarget.Workspace);
       return true;
     } catch (error) {
       this.output.appendLine(
-        `[配置] 写入工作区设置 cpRunner.${key} 失败，回退到用户设置：${errorText(error)}`
+        `[配置] 写入工作区设置 stdinBox.${key} 失败，回退到用户设置：${errorText(error)}`
       );
     }
     try {
       await configuration.update(key, value, vscode.ConfigurationTarget.Global);
       return true;
     } catch (error) {
-      this.reportHostError(`${failureMessage}（cpRunner.${key}）`, error);
+      this.reportHostError(`${failureMessage}（stdinBox.${key}）`, error);
       return false;
     }
   }
 
   /** 读取面板需要回显的编译配置（栈大小 + 额外 C++ 参数）。 */
   private readPanelCompileSettings(uri: vscode.Uri | undefined): { stackSizeMB: number; extraCppArgs: string } {
-    const configuration = vscode.workspace.getConfiguration('cpRunner', uri);
+    const configuration = vscode.workspace.getConfiguration('stdinBox', uri);
     const rawStack = configuration.get<number>(STACK_SETTING_KEY, 0);
     const stackSizeMB =
       typeof rawStack === 'number' && Number.isFinite(rawStack) && rawStack > 0
@@ -792,14 +792,14 @@ class CpRunnerExtension implements InputViewDelegate {
   /** 宿主侧错误统一出口：写入输出面板（含堆栈）并弹错误提示，避免命令静默失败。 */
   private reportHostError(message: string, error: unknown): void {
     this.output.appendLine(`[错误] ${message}：${errorText(error)}`);
-    void vscode.window.showErrorMessage(`CP Runner：${message}，详见“CP Runner”输出面板。`);
+    void vscode.window.showErrorMessage(`StdinBox：${message}，详见“StdinBox”输出面板。`);
   }
 }
 
-let activeExtension: CpRunnerExtension | undefined;
+let activeExtension: StdinBoxExtension | undefined;
 
 export async function activate(context: vscode.ExtensionContext): Promise<void> {
-  const extension = new CpRunnerExtension(context);
+  const extension = new StdinBoxExtension(context);
   extension.register();
   activeExtension = extension;
 }

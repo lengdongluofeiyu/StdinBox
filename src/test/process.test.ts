@@ -99,9 +99,9 @@ test('runProcess 把 env 合并进子进程环境', { timeout: SUBPROCESS_TIMEOU
   const result = await runProcess(
     {
       executable: process.execPath,
-      args: ['-e', 'process.stdout.write(process.env.CP_RUNNER_TEST ?? "missing");'],
+      args: ['-e', 'process.stdout.write(process.env.STDINBOX_TEST ?? "missing");'],
       cwd: os.tmpdir(),
-      env: { CP_RUNNER_TEST: '中文-value' },
+      env: { STDINBOX_TEST: '中文-value' },
     },
     output,
   );
@@ -112,7 +112,7 @@ test('runProcess 把 env 合并进子进程环境', { timeout: SUBPROCESS_TIMEOU
 
 test('runProcess 对不存在的可执行文件返回 ENOENT 错误', { timeout: SUBPROCESS_TIMEOUT }, async () => {
   const result = await runProcess({
-    executable: 'cp-runner-command-that-does-not-exist-xyz',
+    executable: 'stdinbox-command-that-does-not-exist-xyz',
     args: [],
     cwd: os.tmpdir(),
   });
@@ -122,7 +122,7 @@ test('runProcess 对不存在的可执行文件返回 ENOENT 错误', { timeout:
   assert.ok(error);
   assert.equal((error as NodeJS.ErrnoException).code, 'ENOENT');
   // 错误信息要能被人看懂：带上可执行文件名与中文提示。
-  assert.match(error.message, /cp-runner-command-that-does-not-exist-xyz/);
+  assert.match(error.message, /stdinbox-command-that-does-not-exist-xyz/);
   assert.match(error.message, /未找到该可执行文件/);
 });
 

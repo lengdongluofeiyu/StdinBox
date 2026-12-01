@@ -114,9 +114,9 @@ test('未知后缀且 auto 时返回 null', () => {
 });
 
 test('空编译器路径抛出清晰错误', () => {
-  throws(() => createCompilePlan(source('main.cpp'), 'cpp17', settings({ gppPath: '   ' })), /cpRunner\.gppPath/);
-  throws(() => createCompilePlan(source('main.c'), 'c11', settings({ gccPath: '' })), /cpRunner\.gccPath/);
-  throws(() => createCompilePlan(source('main.py'), 'python', settings({ pythonPath: '' })), /cpRunner\.pythonPath/);
+  throws(() => createCompilePlan(source('main.cpp'), 'cpp17', settings({ gppPath: '   ' })), /stdinBox\.gppPath/);
+  throws(() => createCompilePlan(source('main.c'), 'c11', settings({ gccPath: '' })), /stdinBox\.gccPath/);
+  throws(() => createCompilePlan(source('main.py'), 'python', settings({ pythonPath: '' })), /stdinBox\.pythonPath/);
 });
 
 test('编译器路径两端空白被 trim', () => {

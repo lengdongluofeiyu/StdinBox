@@ -21,7 +21,7 @@ import type { Readable as ReadableStream } from 'stream';
 import { decodeExecutionRequest } from './core/terminal';
 import type { ExecutionRequest } from './core/terminal';
 
-const TAG = '[CP Runner]';
+const TAG = '[StdinBox]';
 
 /** 统一的错误输出：走 stderr，并标记退出码失败。 */
 function fail(message: string): void {

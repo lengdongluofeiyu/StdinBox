@@ -26,7 +26,7 @@ function createTrickyRequest(): ExecutionRequest {
     args: ['--input', 'a b.txt', '中文 参数', '"quoted"', '$HOME', '100%'],
     cwd: 'C:\\Program Files\\工作 目录\\sub dir',
     stdinPath: 'C:\\Program Files\\工作 目录\\input 文件.txt',
-    env: { CP_RUNNER_TEST: '中文 value' },
+    env: { STDINBOX_TEST: '中文 value' },
   };
 }
 

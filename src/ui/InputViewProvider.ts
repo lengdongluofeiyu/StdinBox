@@ -32,7 +32,7 @@ export interface InputViewState {
   supported: boolean;
   /** Windows 上的栈大小（MB）；0 表示沿用编译器默认值。 */
   stackSizeMB: number;
-  /** `cpRunner.args.cpp` 的空格分隔原始字符串，供输入框回显。 */
+  /** `stdinBox.args.cpp` 的空格分隔原始字符串，供输入框回显。 */
   extraCppArgs: string;
 }
 
@@ -141,7 +141,7 @@ function countLines(value: string): number {
 
 export class InputViewProvider implements vscode.WebviewViewProvider, vscode.Disposable {
   /** 与 package.json 中 views 的 id 保持一致，便于主程序注册。 */
-  public static readonly viewType = 'cpRunner.inputView';
+  public static readonly viewType = 'stdinBox.inputView';
 
   private view: vscode.WebviewView | undefined;
   private state: InputViewState | undefined;

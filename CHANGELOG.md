@@ -2,6 +2,27 @@
 
 本文件的格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.6.0] - 2026-12-01
+
+项目更名为 **StdinBox**。这是一次**破坏性变更**：扩展标识、命令 ID 与全部设置键都变了，旧配置不会自动迁移。
+
+> 说明：本版本之前的历史条目中出现的 `cpRunner.*` / `CP Runner` / `cp-input-runner` 是当时的真实名称，为保留历史记录未做改写。
+
+### 变更
+
+- 项目更名为 **StdinBox**（`displayName` 为 `StdinBox · 竞赛输入盒子`），扩展标识从 `cp-input-runner` 改为 `stdinbox`，发布名为 `lengdongluofeiyu.stdinbox`。
+- 命令与设置前缀从 `cpRunner.*` 改为 `stdinBox.*`：`stdinBox.run`、`stdinBox.debug`、`stdinBox.clearInput`、`stdinBox.showInput`、`stdinBox.openSettings`、`stdinBox.revealFile`，以及 `stdinBox.compilers.*`、`stdinBox.standard.*`、`stdinBox.args.*`、`stdinBox.run.*`、`stdinBox.storage.*`、`stdinBox.debug.console`。
+- 视图容器 id 从 `cp-runner` 改为 `stdinbox`，视图 id 从 `cpRunner.inputView` 改为 `stdinBox.inputView`。
+- 输出频道名、终端标题、调试配置名、终端退出码提示统一改为 `StdinBox`（终端标题形如 `StdinBox v0.6.0 · <文件名>`，调试配置名为 `StdinBox 调试`）。
+- DiagnosticCollection 名改为 `stdinbox`；独立控制台临时目录前缀改为 `stdinbox-`。
+- 终端与外部控制台脚本里的退出码变量从 `CP_EXIT` / `CP_RUNNER_EXIT` 统一改为 `STDINBOX_EXIT`。
+- 仓库地址改为 `https://github.com/lengdongluofeiyu/StdinBox.git`。
+
+### 升级提示
+
+- **旧设置不会自动迁移**：请手动把 `settings.json` 里的 `cpRunner.*` 逐项改名为 `stdinBox.*`，否则新版本读不到这些配置（会回退到默认值）。
+- **旧版扩展需先卸载**：扩展标识已从 `cp-input-runner` 变为 `stdinbox`，两者会被 VS Code 视为两个不同的扩展。请先卸载旧版（或在扩展视图里禁用），再安装 `stdinbox-0.6.0.vsix`，避免命令面板里出现两套重名命令。
+
 ## [0.5.1] - 2026-12-01
 
 栈大小与额外编译参数现在可以直接在侧边栏输入面板上改，不用再跳转到 VS Code 设置页。

@@ -71,7 +71,7 @@ const EXIT_WITHOUT_READING_SCRIPT = 'process.exit(0);';
 
 /** 创建临时目录并登记，测试结束后删除。 */
 async function makeTempDir(): Promise<string> {
-  const dir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'cp-runner-e2e-'));
+  const dir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'stdinbox-e2e-'));
   tempDirs.push(dir);
   return dir;
 }
@@ -214,11 +214,11 @@ test('端到端：空输入文件让程序读到 0 个字符并以 0 退出', { 
 test('端到端：输入文件不存在时给出中文提示且不启动业务程序', { timeout: 60_000 }, async () => {
   const dir = await makeTempDir();
   const stdinPath = path.join(dir, '不存在的 输入.txt');
-  const marker = path.join(dir, 'cp-runner-started-marker.txt');
+  const marker = path.join(dir, 'stdinbox-started-marker.txt');
 
   const encoded = encodeExecutionRequest(
     createRequest({
-      args: ['-e', 'require("fs").writeFileSync("cp-runner-started-marker.txt", "started");'],
+      args: ['-e', 'require("fs").writeFileSync("stdinbox-started-marker.txt", "started");'],
       cwd: dir,
       stdinPath,
     }),
@@ -239,7 +239,7 @@ test('端到端：可执行文件不存在时给出中文提示并非零退出',
   await fs.promises.writeFile(stdinPath, '1 2 3\n', 'utf8');
 
   const encoded = encodeExecutionRequest({
-    executable: path.join(dir, 'cp-runner-no-such-program.exe'),
+    executable: path.join(dir, 'stdinbox-no-such-program.exe'),
     args: [],
     cwd: dir,
     stdinPath,

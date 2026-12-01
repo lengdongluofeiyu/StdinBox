@@ -59,7 +59,7 @@ installVscodeStub();
 
 const codeLensModule = require('../codeLens') as typeof import('../codeLens');
 const {
-  CpRunnerCodeLensProvider,
+  StdinBoxCodeLensProvider,
   DEBUG_COMMAND,
   RUN_COMMAND,
   createCodeLenses,
@@ -132,15 +132,15 @@ test('createCodeLenses 位置固定为首行行首（空文档也有位置）', 
 });
 
 test('provideCodeLenses 对不相关语言返回空数组', () => {
-  const provider = new CpRunnerCodeLensProvider();
+  const provider = new StdinBoxCodeLensProvider();
   assert.deepEqual(provider.provideCodeLenses(fakeDocument(path.join(WORK, 'a.js'), 'javascript')), []);
 });
 
 test('provideCodeLenses 对支持的语言返回两个透镜', () => {
-  const provider = new CpRunnerCodeLensProvider();
+  const provider = new StdinBoxCodeLensProvider();
   assert.equal(provider.provideCodeLenses(fakeDocument(path.join(WORK, 'a.py'), 'python')).length, 2);
 });
 
 test('createCodeLensProvider 返回提供者实例', () => {
-  assert.ok(createCodeLensProvider() instanceof CpRunnerCodeLensProvider);
+  assert.ok(createCodeLensProvider() instanceof StdinBoxCodeLensProvider);
 });

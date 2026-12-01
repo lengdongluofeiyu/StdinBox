@@ -31,7 +31,7 @@ const DEBUGPY_EXTENSION = 'ms-python.debugpy';
 
 const INSTALL_ACTION = '安装扩展';
 
-/** `cpRunner.debug.console` 的三种取值。 */
+/** `stdinBox.debug.console` 的三种取值。 */
 export type DebugConsoleSetting = 'integratedTerminal' | 'internalConsole' | 'newExternalWindow';
 
 /** 把统一控制台设置映射到各调试器自己的字段。 */
@@ -72,7 +72,7 @@ export function mapDebugConsole(value: unknown): DebugConsoleMapping {
  */
 export function pythonBootstrapSource(): string {
   return [
-    '# 由 CP Runner 自动生成：把输入文件接到 stdin，再以 __main__ 执行目标脚本。',
+    '# 由 StdinBox 自动生成：把输入文件接到 stdin，再以 __main__ 执行目标脚本。',
     'import runpy',
     'import sys',
     '',
@@ -100,7 +100,7 @@ export function cppdbgConfiguration(
   return {
     type: 'cppdbg',
     request: 'launch',
-    name: 'CP Runner 调试',
+    name: 'StdinBox 调试',
     program: plan.program,
     cwd,
     args: ['<', plan.stdinPath],
@@ -122,7 +122,7 @@ export function lldbConfiguration(
   return {
     type: 'lldb',
     request: 'launch',
-    name: 'CP Runner 调试',
+    name: 'StdinBox 调试',
     program: plan.program,
     cwd,
     args: [],
@@ -148,7 +148,7 @@ export function debugpyConfiguration(
   const config: vscode.DebugConfiguration = {
     type: 'debugpy',
     request: 'launch',
-    name: 'CP Runner 调试',
+    name: 'StdinBox 调试',
     program: bootstrapPath,
     args: [stdinPath, sourcePath],
     cwd,
@@ -181,7 +181,7 @@ function errorText(value: unknown): string {
 function readDebugConsoleSetting(): DebugConsoleSetting {
   try {
     return normalizeDebugConsole(
-      vscode.workspace.getConfiguration('cpRunner').get<string>('debug.console', 'integratedTerminal')
+      vscode.workspace.getConfiguration('stdinBox').get<string>('debug.console', 'integratedTerminal')
     );
   } catch {
     return 'integratedTerminal';
@@ -237,7 +237,7 @@ export class DebugService {
     } catch (error) {
       const message = errorText(error);
       this.output.appendLine(`[错误] 调试启动失败：${message}`);
-      void vscode.window.showErrorMessage(`CP Runner 调试启动失败：${message}`);
+      void vscode.window.showErrorMessage(`StdinBox 调试启动失败：${message}`);
       return false;
     }
   }
@@ -245,7 +245,7 @@ export class DebugService {
   /**
    * 读取调试用的工作区根目录。
    *
-   * 与 {@link RunnerService.getWorkspaceRoot} 同规则：`cpRunner.storage.workspaceOnly` 为 false
+   * 与 {@link RunnerService.getWorkspaceRoot} 同规则：`stdinBox.storage.workspaceOnly` 为 false
    * 时返回 undefined，让 cwd 回退到源文件目录。
    */
   private readWorkspaceRoot(document: vscode.TextDocument): string | undefined {
@@ -254,7 +254,7 @@ export class DebugService {
     }
     try {
       const workspaceOnly = vscode.workspace
-        .getConfiguration('cpRunner', document.uri)
+        .getConfiguration('stdinBox', document.uri)
         .get<boolean>('storage.workspaceOnly', true);
       if (workspaceOnly === false) {
         return undefined;
@@ -335,7 +335,7 @@ export class DebugService {
     if (!started) {
       this.output.appendLine('[错误] VS Code 拒绝启动调试会话（startDebugging 返回 false）。');
       void vscode.window.showErrorMessage(
-        'CP Runner：无法启动调试会话，请检查调试扩展是否已安装并启用。'
+        'StdinBox：无法启动调试会话，请检查调试扩展是否已安装并启用。'
       );
       return false;
     }
@@ -356,7 +356,7 @@ export class DebugService {
 
   private async promptInstall(extensionId: string, label: string): Promise<void> {
     const choice = await vscode.window.showErrorMessage(
-      `CP Runner：未找到 ${label} 调试扩展，安装后即可断点调试。`,
+      `StdinBox：未找到 ${label} 调试扩展，安装后即可断点调试。`,
       INSTALL_ACTION
     );
     if (choice === INSTALL_ACTION) {
