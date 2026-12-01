@@ -7,8 +7,8 @@
  *   不经过 node / Electron / 临时脚本等任何中间层。
  * - 编译在独立进程中完成（{@link runProcess}），编译器输出实时写入 OutputChannel，
  *   同时收集起来用于终端展示与「问题」面板诊断。
- * - 程序本身在集成终端（或 Windows 独立控制台）中运行，因此扩展拿不到退出码，
- *   这里只报告「已启动」，不伪造退出状态。
+ * - 程序本身在集成终端（或 Windows 独立控制台）中运行，扩展进程拿不到它的退出码，
+ *   因此退出码由终端里的 shell 自己打印（{@link buildRunSequence}），扩展不伪造退出状态。
  * - 编译失败信息同时写入集成终端（临时文件 + type/cat）、「问题」面板与 OutputChannel；
  *   需要用户操作的场景由 {@link RunnerService.execute} 弹出提示。
  */
@@ -323,6 +323,63 @@ export function buildRunCommand(
       }
       return parts.join(' ');
     }
+    default: {
+      const exhaustive: never = shell;
+      throw new Error(`未知的 shell 类型：${String(exhaustive)}`);
+    }
+  }
+}
+
+/** 程序结束后终端里打印的退出码提示前缀（cmd / posix 共用同一句中文）。 */
+export const EXIT_CODE_LABEL = '[CP Runner] 程序结束，退出码';
+
+/** 非零退出码时的中文解释：帮助用户区分"崩溃"与"正常结束但没输出"。 */
+export const NONZERO_EXIT_HINT =
+  '[CP Runner] 非零退出码说明程序异常结束（崩溃/数组越界/栈溢出/除零等），请检查逻辑。';
+
+/** 保存退出码的临时变量名；cmd 用 `%CP_EXIT%`，posix 用 `$CP_EXIT`。 */
+const EXIT_VAR = 'CP_EXIT';
+
+/**
+ * 生成"运行程序 + 报告退出码"的终端命令序列（按顺序逐条 sendText）。
+ *
+ * 为什么必须**分多条**发送，而不是拼成一行：
+ * - cmd 的 `%ERRORLEVEL%` 是**解析时**展开的。写在同一行 `a.exe & echo %ERRORLEVEL%`
+ *   会在整行解析阶段就替换成上一条命令的退出码，拿不到本次程序的退出码。
+ *   交互式 cmd 每次读取一行才解析执行，所以"程序一条、读退出码一条"才能读对。
+ * - 读取退出码后先存进 `CP_EXIT`：后面的 `echo` 自己会把 `%ERRORLEVEL%` 重置为 0，
+ *   不存变量的话第二句 `if` 永远看不到真实退出码。
+ * - posix 同理：`$?` 必须紧跟在程序之后那一行，先存变量再输出。
+ *
+ * 返回数组的第 1 项永远是原样传入的 `command`（由 {@link buildRunCommand} 生成），
+ * 其余项只做"读退出码 / 打印 / 非零提示 / 清理变量"，不含任何程序逻辑。
+ */
+export function buildRunSequence(command: string, shell: ShellKind): string[] {
+  switch (shell) {
+    case 'cmd':
+      return [
+        command,
+        // 先落盘退出码：下一句 echo 会覆盖 %ERRORLEVEL%。
+        `set "${EXIT_VAR}=%ERRORLEVEL%"`,
+        `echo ${EXIT_CODE_LABEL} %${EXIT_VAR}%`,
+        `if not "%${EXIT_VAR}%"=="0" echo ${NONZERO_EXIT_HINT}`,
+        // 清理变量，避免污染用户后续在这个终端里的命令。
+        `set "${EXIT_VAR}="`,
+      ];
+    case 'powershell':
+      // PowerShell 里 $? 是布尔值，真实退出码在 $LASTEXITCODE。
+      return [
+        command,
+        `$cpExit = $LASTEXITCODE; Write-Host "${EXIT_CODE_LABEL} $cpExit"`,
+        `if ($cpExit -ne 0) { Write-Host "${NONZERO_EXIT_HINT}" }`,
+      ];
+    case 'posix':
+      return [
+        command,
+        // $? 必须紧跟在程序之后，先存变量再输出（echo 会重置 $?）。
+        `${EXIT_VAR}=$?; echo "${EXIT_CODE_LABEL} $${EXIT_VAR}"`,
+        `test "$${EXIT_VAR}" -eq 0 || echo "${NONZERO_EXIT_HINT}"`,
+      ];
     default: {
       const exhaustive: never = shell;
       throw new Error(`未知的 shell 类型：${String(exhaustive)}`);
@@ -761,7 +818,11 @@ export class RunnerService {
     }
     // 先清屏，让本次运行的输出从干净界面开始（复用时不残留上一次的输出）。
     terminal.sendText(clearCommand, true);
-    terminal.sendText(command, true);
+    // 程序本身 + 退出码报告：分多条发送，cmd 的 %ERRORLEVEL% 才能取到程序的退出码。
+    const sequence = buildRunSequence(command, shell.shellKind);
+    for (const line of sequence) {
+      terminal.sendText(line, true);
+    }
     this.output.appendLine('[运行] 已调用 sendText');
     // 校验终端真实标签名：terminal.name 是 VS Code 实际采用的名称。
     // 若这里不是 "CP Runner v<版本> · <文件名>"，说明 shell 进程替换了标签名，
@@ -769,7 +830,7 @@ export class RunnerService {
     this.output.appendLine(
       `[运行] 终端就绪，name=${terminal.name}，当前终端总数=${vscode.window.terminals.length}`
     );
-    this.output.appendLine('[运行] 程序在终端中独立运行，退出码不会回传到扩展。');
+    this.output.appendLine('[运行] 程序结束后终端会显示退出码；非零表示异常结束（崩溃/越界/栈溢出等）。');
   }
 
   /** prepare + compile + launch；异常写入输出面板并提示用户。 */

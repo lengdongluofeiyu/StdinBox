@@ -171,6 +171,8 @@ installVscodeStub();
 const runnerService = require('../runner/RunnerService') as typeof import('../runner/RunnerService');
 const {
   RunnerService,
+  buildRunCommand,
+  buildRunSequence,
   isPythonPlan,
   locateSourcePath,
   parseCompilerDiagnostics,
@@ -479,6 +481,16 @@ function expectedUtf8Prefix(): string[] {
   return shouldUseUtf8Console(process.platform, true) ? ['chcp 65001 >nul'] : [];
 }
 
+/**
+ * 一次运行实际发送的条数：清屏 1 条 + `buildRunSequence` 的若干条。
+ *
+ * 退出码报告让运行命令从 1 条变成多条（cmd 5 条 / posix 3 条 / PowerShell 3 条），
+ * 所以断言条数不能再写死为 2，改为跟随 `buildRunSequence` 的实际长度。
+ */
+function expectedRunLength(command: string): number {
+  return 1 + buildRunSequence(command, resolveTerminalShell().shellKind).length;
+}
+
 /** 新建一个不带版本号的服务，避免断言依赖具体版本号。 */
 function newService(): InstanceType<typeof RunnerService> {
   return new RunnerService({ extensionPath: WORK }, fakeOutput(), '');
@@ -499,12 +511,34 @@ test('launch 首次运行创建终端，先清屏再发送运行命令', async (
 
   const terminal = onlyTerminal();
   const prefix = expectedUtf8Prefix();
-  assert.equal(terminal.sent.length, 2 + prefix.length);
+  const command = buildRunCommand(PROGRAM, [], STDIN, resolveTerminalShell().shellKind);
+  assert.equal(terminal.sent.length, prefix.length + expectedRunLength(command));
   assert.deepEqual(terminal.sent.slice(0, prefix.length), prefix);
   assert.equal(terminal.sent[prefix.length], expectedClearCommand());
   assert.ok((terminal.sent[prefix.length + 1] ?? '').includes(PROGRAM));
   // 每次运行都必须把终端带到前台。
   assert.equal(terminal.shown, 1);
+  service.dispose();
+});
+
+test('launch 发送的序列以退出码报告结尾（程序结束后能看到退出码）', async () => {
+  resetState();
+  const service = newService();
+  await service.launch(fakePlan(), undefined);
+
+  const terminal = onlyTerminal();
+  const shellKind = resolveTerminalShell().shellKind;
+  const command = buildRunCommand(PROGRAM, [], STDIN, shellKind);
+  const sequence = buildRunSequence(command, shellKind);
+  const prefix = expectedUtf8Prefix();
+  // 清屏之后的若干条必须与 buildRunSequence 完全一致（顺序也不能变）。
+  assert.deepEqual(
+    terminal.sent.slice(prefix.length + 1),
+    sequence
+  );
+  // 序列里必须真的有退出码输出与非零提示。
+  assert.ok(terminal.sent.some((line) => line.includes('退出码')));
+  assert.ok(terminal.sent.some((line) => line.includes('非零退出码')));
   service.dispose();
 });
 
@@ -514,8 +548,9 @@ test('launch 第二次运行复用同一终端：不新建、不 dispose、仍�
   await service.launch(fakePlan(), undefined);
   const first = onlyTerminal();
   const prefix = expectedUtf8Prefix();
-  const firstCommand = first.sent[prefix.length + 1];
-  assert.ok(firstCommand !== undefined);
+  const shellKind = resolveTerminalShell().shellKind;
+  const sequence = buildRunSequence(buildRunCommand(PROGRAM, [], STDIN, shellKind), shellKind);
+  assert.deepEqual(first.sent.slice(prefix.length + 1), sequence);
 
   await service.launch(fakePlan(), undefined);
 
@@ -524,9 +559,11 @@ test('launch 第二次运行复用同一终端：不新建、不 dispose、仍�
   assert.equal(reused, first);
   assert.equal(first.disposed, false);
   assert.equal(first.shown, 2);
-  // 每次运行都先清屏，再发同一条运行命令；chcp 只在首次创建时发送一次。
+  // 每次运行都先清屏再发完整序列；chcp 只在首次创建时发送一次。
   assert.deepEqual(first.sent, [
-    ...prefix, expectedClearCommand(), firstCommand, expectedClearCommand(), firstCommand,
+    ...prefix,
+    expectedClearCommand(), ...sequence,
+    expectedClearCommand(), ...sequence,
   ]);
   service.dispose();
 });
@@ -543,7 +580,8 @@ test('launch 在终端被用户关闭后重新创建终端', async () => {
   const second = onlyTerminal();
   assert.notEqual(second, first);
   assert.equal(second.disposed, false);
-  assert.equal(second.sent.length, 2 + expectedUtf8Prefix().length);
+  const command = buildRunCommand(PROGRAM, [], STDIN, resolveTerminalShell().shellKind);
+  assert.equal(second.sent.length, expectedUtf8Prefix().length + expectedRunLength(command));
   service.dispose();
 });
 

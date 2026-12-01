@@ -2,6 +2,27 @@
 
 本文件的格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.4.2] - 2026-12-01
+
+程序结束后终端会直接显示**退出码**，非零时给出中文提示，用户不用再猜"是崩溃了还是本来就没输出"。
+
+### 修复
+
+- 运行结束后看不到退出码：集成终端里程序结束后依次执行 `set "CP_EXIT=%ERRORLEVEL%"` → `echo [CP Runner] 程序结束，退出码 %CP_EXIT%` → 非零时提示 → 清理变量，退出码直接显示在终端里。
+- 规避 cmd 的 `%ERRORLEVEL%` 解析时展开陷阱：命令必须**分多条** `sendText` 发送。写成一行 `a.exe & echo %ERRORLEVEL%` 会在整行解析阶段就替换成上一条命令的退出码；交互式 cmd 逐行解析执行，因此"程序一条、读退出码一条"才读得对。
+- 规避 `%ERRORLEVEL%` 被 `echo` 重置为 0：读到退出码后立刻存入 `CP_EXIT`，后续 `echo` / `if` 全部读变量，不再读 `%ERRORLEVEL%`。
+- 非零退出码时追加提示「非零退出码说明程序异常结束（崩溃/数组越界/栈溢出/除零等），请检查逻辑。」，只在非零时出现，不啰嗦。
+
+### 新增
+
+- 导出纯函数 `buildRunSequence(command, shell)`：返回按顺序逐条 `sendText` 的命令数组。cmd 5 条、posix 3 条（`CP_EXIT=$?; echo ...` + `test ... || echo ...`）、PowerShell 3 条（用 `$LASTEXITCODE`，因为 `$?` 只是布尔值）。同时导出 `EXIT_CODE_LABEL` / `NONZERO_EXIT_HINT` 常量供测试断言。
+- 新增 `src/test/runSequence.test.ts`（14 项）：覆盖三种 shell 的条数、退出码落盘早于 echo 的顺序约束、`%ERRORLEVEL%` 只在保存那一行出现、未知 shell 抛错、含 `&` 的命令原样保留在第 1 条。
+- `launch()` 改为遍历 `buildRunSequence` 逐条发送；输出面板新增一行说明「程序结束后终端会显示退出码；非零表示异常结束」。
+
+### 升级提示
+
+`code --install-extension` 在版本号相同时**不会覆盖**已安装版本。请先安装 `cp-input-runner-0.4.2.vsix`（版本号已提升），再重载窗口。
+
 ## [0.4.1] - 2026-11-30
 
 修复 Windows 集成终端里的中文乱码：编译错误与程序输出不再变成 `锟斤拷`。
