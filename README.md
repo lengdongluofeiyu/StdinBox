@@ -37,6 +37,38 @@
 
 ## 安装
 
+### 直接下载安装（推荐）
+
+不需要编译，直接下载打包好的扩展：
+
+**[⬇ 下载 stdinbox-0.6.0.vsix](https://github.com/lengdongluofeiyu/StdinBox/releases/download/v0.6.0/stdinbox-0.6.0.vsix)**
+
+或访问 [Releases 页面](https://github.com/lengdongluofeiyu/StdinBox/releases) 查看所有版本。
+
+安装方式二选一：
+
+**方式一：命令行**
+
+```bash
+code --install-extension stdinbox-0.6.0.vsix
+```
+
+**方式二：VS Code 界面**
+
+1. 打开 VS Code，按 `Ctrl+Shift+X` 打开扩展面板
+2. 点右上角 `···` → **从 VSIX 安装...**（Install from VSIX...）
+3. 选择刚下载的 `stdinbox-0.6.0.vsix`
+4. 按提示重载窗口
+
+> **从旧版升级**：本项目在 0.6.0 改名为 StdinBox，扩展 ID 从 `cp-input-runner` 变为 `stdinbox`，设置键前缀从 `cpRunner.*` 变为 `stdinBox.*`。安装新版前建议先卸载旧版：
+>
+> ```bash
+> code --uninstall-extension lengdongluofeiyu.cp-input-runner
+> code --uninstall-extension local-dev.cp-input-runner
+> ```
+>
+> 旧设置不会自动迁移，装好后在输入面板里重新选一次栈大小即可。
+
 ### 从源码开发安装
 
 ```bash
@@ -52,6 +84,8 @@ npm run compile
 npm run package
 code --install-extension stdinbox-0.6.0.vsix
 ```
+
+> 以上两个小节面向开发者。普通用户请用上面的「直接下载安装」。
 
 ## 使用步骤
 
